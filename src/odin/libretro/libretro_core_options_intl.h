@@ -14450,7 +14450,7 @@ struct retro_core_options_v2 options_val = {
 #define ODIN_SMASHDRV_START_VOLUME_LABEL_VN "Âm lượng khởi động"
 #define ODIN_SMASHDRV_START_VOLUME_INFO_0_VN "Mức âm lượng mà Smashing Drive được đặt mỗi khi bật nguồn, giống như thao tác của người vận hành khi nhấn GIẢM ÂM LƯỢNG và TĂNG ÂM LƯỢNG (ban đầu, bo mạch không lưu lại mức âm lượng riêng)."
 #define ODIN_ANISOTROPY_LABEL_VN "Lọc dị hướng"
-#define ODIN_ANISOTROPY_INFO_0_VN "Mức lọc kết cấu; Tắt tương đương với thiết lập trên bo mạch gốc."
+#define ODIN_ANISOTROPY_INFO_0_VN "Mức lọc họa tiết; Tắt tương đương với thiết lập trên bo mạch gốc."
 #define OPTION_VAL_2_ODIN_ANISOTROPY_VN NULL
 #define OPTION_VAL_4_ODIN_ANISOTROPY_VN NULL
 #define OPTION_VAL_8_ODIN_ANISOTROPY_VN NULL
