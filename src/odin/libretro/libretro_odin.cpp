@@ -767,14 +767,13 @@ struct Core {
 	 * draws its Neon 250's scenes, as the desktop's Display::attach_scenes */
 	std::unique_ptr<GaelcoRun> gaelco;
 	std::unique_ptr<Drawing> own;
-	unsigned own_scale = 1;
-	PmxScene scene;
+	unsigned own_scale = 1, own_wide = 0;
+	GaelcoScene scene;
 	bool scene_fresh = false, blanked = false;
 	/* The controls and look the board's next frame runs with (taken on the
 	 * frontend's thread, run on the board's) */
 	CabinetInputs gaelco_in{};
-	unsigned gaelco_fine = 1, gaelco_flat = 0;
-	bool gaelco_sorts = false;
+	GaelcoLook gaelco_look;
 	/* Its sound: the woofer's lows (AudioOut::woofer_pairs) */
 	LowPass woofer_low;
 	std::vector<int16_t> woofer_pairs;
@@ -813,6 +812,10 @@ struct Core {
 	bool threaded = true, frame_pending = false;
 	/* Core options (read_options) */
 	unsigned scale = 1, anisotropy = 1;
+	/* HACK, Widescreen: the main view widened to 16:9, and the 640ths it
+	 * adds on each side of the screen this frame (wide_of) */
+	bool widescreen = false;
+	unsigned wide = 0;
 	DisplayUpscaleMode upscale_mode = DisplayUpscaleMode::SNAP;
 	unsigned shown_w = 0, shown_h = 0;
 	/* The speed, in the log every SPEED_FRAMES frames */
@@ -821,13 +824,17 @@ struct Core {
 };
 
 constexpr unsigned MOST_SCALE = 6;
+/* The most a wide picture adds on each side, in 640ths (16:9: 108) */
+constexpr unsigned MOST_WIDE = 120;
+constexpr unsigned MOST_WIDTH = (Renderer::WIDTH + 2 * MOST_WIDE) * MOST_SCALE;
 constexpr unsigned SPEED_FRAMES = 600;
 
 
 /* The games with an optional sound board, whose Sound Mode and Optional
  * Board Level the options have; NASCAR Arcade (original) takes those of
  * NASCAR Arcade */
-const char *const SOUND_GAMES[] = { "pharrier", "swracer", "sgnascar", "atvtrack", "gfootbal", "smashdrv" };
+const char *const SOUND_GAMES[] = { "pharrier", "swracer", "sgnascar", "atvtrack", "gfootbal", "smashdrv",
+	                             "radikalb", "footbpow", "speedup", "surfplnt", "rollext" };
 
 /* Smashing Drive's volumes at power-on, as the desktop's (options.hpp) */
 const char *const START_VOLUMES[] = { "0", "25", "50", "75", "96" };
@@ -836,7 +843,25 @@ const char *const START_VOLUMES[] = { "0", "25", "50", "75", "96" };
 bool
 gaelco_game(const char *g)
 {
-	return g && (!std::strcmp(g, "atvtrack") || !std::strcmp(g, "gfootbal") || !std::strcmp(g, "smashdrv"));
+	if (!g)
+		return false;
+	for (const char *gaelco : { "atvtrack", "gfootbal", "smashdrv", "radikalb", "footbpow", "speedup", "surfplnt", "rollext" })
+		if (!std::strcmp(g, gaelco))
+			return true;
+	return false;
+}
+
+/* The woofer's lows below the Woofer Cutoff, at the rate of the board's
+ * sound: the core's for a woofer channel, the board's own for Speed Up's
+ * seat */
+void
+set_woofer_cutoff(Core &c)
+{
+	const double rate = c.gaelco ? c.gaelco->sound_rate() : static_cast<double>(AtvTrack::DAC_RATE);
+
+	c.woofer_low = LowPass(c.woofer_hz, static_cast<int>(rate));
+	if (c.gaelco)
+		c.gaelco->set_woofer_cutoff(c.woofer_hz);
 }
 
 const char *
@@ -880,6 +905,8 @@ read_options(Core &c)
 {
 	if (const char *v = option_value("odin_scale"))
 		c.scale = std::clamp<unsigned>(static_cast<unsigned>(std::atoi(v)), 1, MOST_SCALE);
+	if (const char *v = option_value("odin_widescreen"))
+		c.widescreen = !std::strcmp(v, "enabled");
 	if (const char *v = option_value("odin_anisotropy"))
 		c.anisotropy = std::clamp<unsigned>(static_cast<unsigned>(std::atoi(v)), 1, 16);
 	c.sound_mode = "main";
@@ -897,7 +924,7 @@ read_options(Core &c)
 
 			if (hz != c.woofer_hz) {
 				c.woofer_hz = hz;
-				c.woofer_low = LowPass(hz, static_cast<int>(AtvTrack::DAC_RATE));
+				set_woofer_cutoff(c);
 			}
 		}
 		if (!std::strcmp(g, "smashdrv"))
@@ -1017,6 +1044,7 @@ create_drawing()
 	core->own = core->graphics.make_drawing();
 	core->own->keep_programs_in(looks.programs_made);
 	core->own_scale = 1;
+	core->own_wide = 0;
 	unsigned prepared = 0;
 	core->own->prepare_pmx(keys, [&](unsigned done, unsigned total) {
 		if (done == 0)
@@ -1366,8 +1394,9 @@ present(HostPicture picture)
 {
 	/* The size it is handed over at follows Internal Resolution */
 	if (picture.w && picture.h && (picture.w != core->shown_w || picture.h != core->shown_h)) {
-		retro_game_geometry geometry{ picture.w, picture.h, Renderer::WIDTH * MOST_SCALE,
-		                              Renderer::HEIGHT * MOST_SCALE, 4.0f / 3.0f };
+		/* The board's 640 x 480 is 4:3: a wide picture as wide as it is */
+		retro_game_geometry geometry{ picture.w, picture.h, MOST_WIDTH, Renderer::HEIGHT * MOST_SCALE,
+		                              static_cast<float>(picture.w) / static_cast<float>(picture.h) };
 
 		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
 		core->shown_w = picture.w;
@@ -1507,8 +1536,8 @@ void hand_sound(std::vector<int16_t> &out, unsigned channels);
 
 /* A Gaelco board's frame of sound, as the desktop's AudioOut plays it with
  * a woofer: its speakers' pair, and the woofer's channel on both sides,
- * its lows in Both (AudioOut::woofer_pairs), at its level; 32 227 pairs a
- * second (AtvTrack::DAC_RATE) */
+ * its lows in Both (AudioOut::woofer_pairs), at its level; Speed Up's seat
+ * as a pair of its own; at the board's rate (GaelcoRun::sound_rate) */
 void
 play_gaelco_sound()
 {
@@ -1522,8 +1551,11 @@ play_gaelco_sound()
 	/* Woofer Only: what the woofer plays, its channel's lows below Woofer
 	 * Cutoff, as Both mixes them in. The channel as it comes sounded the
 	 * same as Both (NNshi): it carries more than the woofer plays. */
-	AudioOut::woofer_pairs(m == AudioOut::Mode::OPTION ? AudioOut::Mode::MIX : m, core->gaelco->woofer(),
-	                       core->woofer_low, core->woofer_pairs);
+	if (core->gaelco->seat_sound())
+		core->woofer_pairs = core->gaelco->woofer();
+	else
+		AudioOut::woofer_pairs(m == AudioOut::Mode::OPTION ? AudioOut::Mode::MIX : m, core->gaelco->woofer(),
+		                       core->woofer_low, core->woofer_pairs);
 	/* The woofer at Woofer Level in every mode that plays it: interleave
 	 * applies a level in Both only, and 4.0 and Woofer Only took the woofer
 	 * as it came (NNshi) */
@@ -1649,6 +1681,25 @@ audio_thread_state(bool) {}
 /* The game's saves folder (defined below) */
 SaveFolder game_saves();
 
+/* HACK, Widescreen: the 640ths a wide picture adds on each side of the
+ * board's screen, as the desktop's Display::place_wide makes them for Aspect
+ * Wide (16:9): a multiple of 4 of the board's pixels, for the 4 x 4 dot
+ * patterns of the meshes; none for a game that does not widen */
+static unsigned
+wide_of()
+{
+	const unsigned board_w = !core->widescreen ? 0 :
+	                         core->gaelco      ? core->gaelco->widens() :
+	                         core->game->widescreen ? SCREEN_WIDTH : 0;
+
+	if (!board_w)
+		return 0;
+
+	const long sides = 4 * std::lround((board_w * 0.75 * 16.0 / 9.0 - board_w) / 8.0);
+
+	return std::min(MOST_WIDE, static_cast<unsigned>(std::lround(static_cast<double>(sides) * 640.0 / board_w)));
+}
+
 /* ─── A Gaelco board ───────────────────────────────────────────────────── */
 
 namespace {
@@ -1666,7 +1717,8 @@ make_gaelco()
 	fs::create_directories(fs::path(kept).parent_path(), ec);
 	if (core->game->machine == "smashdrv")
 		volume = GaelcoRun::volume_up_frames(core->start_volume);
-	core->gaelco = std::make_unique<GaelcoRun>(*core->game, kept, volume);
+	core->gaelco = GaelcoRun::make(*core->game, kept, volume);
+	set_woofer_cutoff(*core);
 }
 
 /* Threaded Board: the board's frames on a thread of their own */
@@ -1677,7 +1729,7 @@ start_board_thread()
 		return;
 	if (core->gaelco)
 		core->board_thread.start([] {
-			core->gaelco->run_frame(core->gaelco_in, core->gaelco_fine, core->gaelco_flat, core->gaelco_sorts);
+			core->gaelco->run_frame(core->gaelco_in, core->gaelco_look);
 		});
 	else
 		core->board_thread.start(*core->board);
@@ -1689,19 +1741,24 @@ void
 gaelco_next()
 {
 	core->panel.read_inputs(core->gaelco_in);
-	core->gaelco_fine = core->scale;
 	const DisplayUpscaleMode mode = core->upscale_mode == DisplayUpscaleMode::NATIVE && !core->own->draws_native() ?
 	                                        DisplayUpscaleMode::SNAP :
 	                                        core->upscale_mode;
-	core->gaelco_flat = static_cast<unsigned>(mode);
-	core->gaelco_sorts = core->own->sorts_per_pixel();
+	GaelcoLook &look = core->gaelco_look;
+
+	look.scale = core->scale;
+	look.flat_mode = static_cast<unsigned>(mode);
+	look.native = mode == DisplayUpscaleMode::NATIVE;
+	look.card_sorts = core->own->sorts_per_pixel();
+	look.largest_texture = core->own->largest_texture();
+	look.wide = core->wide;
 }
 
 /* The frame the board ran: its scene, if it drew one, its sound and shakes */
 void
 take_gaelco_frame()
 {
-	if (PmxScene scene = core->gaelco->take_scene(); scene.rendered) {
+	if (GaelcoScene scene = core->gaelco->take_scene(); scene.kind != GaelcoScene::Kind::NONE) {
 		core->scene = std::move(scene);
 		core->scene_fresh = true;
 	}
@@ -1737,11 +1794,22 @@ draw_gaelco()
 	Drawing &own = *core->own;
 
 	if (core->scene_fresh) {
-		if (core->scale != core->own_scale) {
-			own.set_scale(core->scale);
+		if (core->scale != core->own_scale || core->wide != core->own_wide) {
+			own.set_size(core->scale, core->wide);
 			core->own_scale = core->scale;
+			core->own_wide = core->wide;
 		}
-		own.draw_pmx(core->scene, core->anisotropy);
+		switch (core->scene.kind) {
+		case GaelcoScene::Kind::GAELCO3D:
+			own.draw_gaelco3d(core->scene.gaelco3d);
+			break;
+		case GaelcoScene::Kind::D3PLUS:
+			own.draw_d3plus(*core->scene.d3plus);
+			break;
+		default:
+			own.draw_pmx(core->scene.pmx, core->anisotropy);
+			break;
+		}
 		core->scene_fresh = false;
 	}
 	if (core->blanked)
@@ -1760,7 +1828,7 @@ run_gaelco()
 			;
 	if (!core->threaded) {
 		gaelco_next();
-		core->gaelco->run_frame(core->gaelco_in, core->gaelco_fine, core->gaelco_flat, core->gaelco_sorts);
+		core->gaelco->run_frame(core->gaelco_in, core->gaelco_look);
 		take_gaelco_frame();
 		hand_frame_sound();
 		draw_gaelco();
@@ -1853,19 +1921,19 @@ retro_get_system_av_info(retro_system_av_info *info)
 
 	info->geometry.base_width = Renderer::WIDTH * scale;
 	info->geometry.base_height = Renderer::HEIGHT * scale;
-	info->geometry.max_width = Renderer::WIDTH * MOST_SCALE;
+	info->geometry.max_width = MOST_WIDTH;
 	info->geometry.max_height = Renderer::HEIGHT * MOST_SCALE;
 	info->geometry.aspect_ratio = 4.0f / 3.0f;
 	/* The board's frames as the desktop runs them: a Hikaru's 60 a second
 	 * (its own timing gives 60.08, hikaru.cpp); a Gaelco board's frame of
-	 * its screen, 59.3916 a second (atvtrack.cpp), as long as the desktop
+	 * its screen, 59.3916 a second on ATV Track (GaelcoRun::fps), as long as the desktop
 	 * holds each (frame_nanoseconds). At 60 a Gaelco game handed over 1 %
 	 * more sound than the frontend played in that time: its buffer full
 	 * and, with audio sync, uneven frames (NNshi) */
 	const bool gaelco = core && core->gaelco;
-	info->timing.fps = gaelco ? 59.3916 : 60.0;
+	info->timing.fps = gaelco ? core->gaelco->fps() : 60.0;
 	/* A Gaelco board's DAC: 32 227 pairs a second */
-	info->timing.sample_rate = gaelco ? static_cast<double>(AtvTrack::DAC_RATE) : 44100.0;
+	info->timing.sample_rate = gaelco ? core->gaelco->sound_rate() : 44100.0;
 }
 
 RETRO_API void retro_init(void) {}
@@ -1911,7 +1979,7 @@ retro_load_game(const retro_game_info *info)
 	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
 	if (!core->games.has(name)) {
 		log(RETRO_LOG_ERROR, "'%s' is not a game Odin knows (a MAME set name: airtrix, braveff, pharrier, sgnascar, swracer, von4, atvtrack, gfootbal, smashdrv...)\n", name.c_str());
-		message("Odin: not a Hikaru or Gaelco game set (airtrix, braveff, pharrier, atvtrack, smashdrv...)");
+		message("Odin: not a Hikaru or Gaelco game set (airtrix, braveff, pharrier, atvtrack, speedup, rollext...)");
 		core.reset();
 		return false;
 	}
@@ -1930,7 +1998,7 @@ retro_load_game(const retro_game_info *info)
 		core.reset();
 		return false;
 	}
-	const bool gaelco = core->game->machine == "atvtrack" || core->game->machine == "smashdrv";
+	const bool gaelco = GaelcoRun::runs(core->game->machine);
 	if (core->game->machine != "hikaru" && !gaelco) {
 		log(RETRO_LOG_ERROR, "'%s' is a %s game, neither a Hikaru nor a Gaelco game\n", name.c_str(), core->game->machine.c_str());
 		core.reset();
@@ -2127,6 +2195,7 @@ retro_run(void)
 		bool updated = false;
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
 			read_options(*core);
+		core->wide = wide_of();
 		run_gaelco();
 		log_speed(core->gaelco->frame());
 		return;
@@ -2143,8 +2212,12 @@ retro_run(void)
 	bool updated = false;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
 		read_options(*core);
+	core->wide = wide_of();
 
 	Renderer &renderer = *core->screen.renderer;
+	PictureHole hole;
+
+	hole.wide = core->wide;
 
 	/* What the frontend left in the error flag is not the renderer's,
 	 * which stops on any error it finds after a frame (gl::check) */
@@ -2162,7 +2235,7 @@ retro_run(void)
 	if (!core->threaded) {
 		renderer.begin_frame();
 		core->board->run_frame();
-		renderer.take_frame(core->board->frame(), Renderer::WIDTH, Renderer::HEIGHT);
+		renderer.take_frame(core->board->frame(), Renderer::WIDTH, Renderer::HEIGHT, hole);
 		draw();
 		present(renderer.frame_picture());
 		play_sound();
@@ -2177,7 +2250,7 @@ retro_run(void)
 		const bool pending = core->frame_pending;
 
 		if (pending) {
-			renderer.take_frame(core->board->frame(), Renderer::WIDTH, Renderer::HEIGHT);
+			renderer.take_frame(core->board->frame(), Renderer::WIDTH, Renderer::HEIGHT, hole);
 			play_sound();
 			shake_pads();
 		}

@@ -95,6 +95,16 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "snap"
    },
    {
+      "odin_widescreen",
+      "Widescreen (Hack)",
+      NULL,
+      "The main view widened to 16:9 past the cabinet's 4:3 screen, as the desktop's Aspect Wide: the game draws more at the sides, its 2D stays in the middle. Only for the games it works with; the others stay 4:3.",
+      NULL,
+      NULL,
+      { { "disabled", "Disabled" }, { "enabled", "Enabled" }, { NULL, NULL } },
+      "disabled"
+   },
+   {
       "odin_threaded",
       "Threaded Board (Restart)",
       NULL,
@@ -259,6 +269,156 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "Woofer Cutoff",
       NULL,
       "The lows of the woofer's channel played with Sound Mode Both and Woofer Only: below that many Hz, or all of it (Off).",
+      NULL,
+      NULL,
+      { { "80", "80 Hz" }, { "120", "120 Hz" }, { "160", "160 Hz" }, { "200", "200 Hz" }, { "off", "Off" }, { NULL, NULL } },
+      "120"
+   },
+   {
+      "odin_radikalb_sound_mode",
+      "Sound Mode",
+      NULL,
+      "Radikal Bikers has a woofer, fed by the board's second pair of channels: Main, the speakers alone; Both, the woofer's lows mixed in at Woofer Level, as the desktop plays it; 4.0, four channels, the speakers in front and the woofer's channel in the rear (RetroArch folds them for stereo; a RetroArch without multi-channel sound gets Both); Woofer Only, the woofer alone: its channel's lows below Woofer Cutoff.",
+      NULL,
+      NULL,
+      { { "main", "Main" }, { "mix", "Both" }, { "quad", "4.0" }, { "option", "Woofer Only" }, { NULL, NULL } },
+      "mix"
+   },
+   {
+      "odin_radikalb_option_level",
+      "Woofer Level",
+      NULL,
+      "The woofer of Radikal Bikers against the speakers, with Sound Mode Both, 4.0 or Woofer Only.",
+      NULL,
+      NULL,
+      { { "-12", "-12 dB" }, { "-11", "-11 dB" }, { "-10", "-10 dB" }, { "-9", "-9 dB" }, { "-8", "-8 dB" }, { "-7", "-7 dB" }, { "-6", "-6 dB" }, { "-5", "-5 dB" }, { "-4", "-4 dB" }, { "-3", "-3 dB" }, { "-2", "-2 dB" }, { "-1", "-1 dB" }, { "0", "0 dB" }, { "1", "+1 dB" }, { "2", "+2 dB" }, { "3", "+3 dB" }, { "4", "+4 dB" }, { "5", "+5 dB" }, { "6", "+6 dB" }, { "7", "+7 dB" }, { "8", "+8 dB" }, { "9", "+9 dB" }, { "10", "+10 dB" }, { "11", "+11 dB" }, { "12", "+12 dB" }, { NULL, NULL } },
+      "0"
+   },
+   {
+      "odin_radikalb_woofer_cutoff",
+      "Woofer Cutoff",
+      NULL,
+      "The lows of the woofer's channel played with Sound Mode Both and Woofer Only: below that many Hz, or all of it (Off).",
+      NULL,
+      NULL,
+      { { "80", "80 Hz" }, { "120", "120 Hz" }, { "160", "160 Hz" }, { "200", "200 Hz" }, { "off", "Off" }, { NULL, NULL } },
+      "120"
+   },
+   {
+      "odin_footbpow_sound_mode",
+      "Sound Mode",
+      NULL,
+      "Football Power has a woofer, fed by the board's second pair of channels: Main, the speakers alone; Both, the woofer's lows mixed in at Woofer Level, as the desktop plays it; 4.0, four channels, the speakers in front and the woofer's channel in the rear (RetroArch folds them for stereo; a RetroArch without multi-channel sound gets Both); Woofer Only, the woofer alone: its channel's lows below Woofer Cutoff.",
+      NULL,
+      NULL,
+      { { "main", "Main" }, { "mix", "Both" }, { "quad", "4.0" }, { "option", "Woofer Only" }, { NULL, NULL } },
+      "mix"
+   },
+   {
+      "odin_footbpow_option_level",
+      "Woofer Level",
+      NULL,
+      "The woofer of Football Power against the speakers, with Sound Mode Both, 4.0 or Woofer Only.",
+      NULL,
+      NULL,
+      { { "-12", "-12 dB" }, { "-11", "-11 dB" }, { "-10", "-10 dB" }, { "-9", "-9 dB" }, { "-8", "-8 dB" }, { "-7", "-7 dB" }, { "-6", "-6 dB" }, { "-5", "-5 dB" }, { "-4", "-4 dB" }, { "-3", "-3 dB" }, { "-2", "-2 dB" }, { "-1", "-1 dB" }, { "0", "0 dB" }, { "1", "+1 dB" }, { "2", "+2 dB" }, { "3", "+3 dB" }, { "4", "+4 dB" }, { "5", "+5 dB" }, { "6", "+6 dB" }, { "7", "+7 dB" }, { "8", "+8 dB" }, { "9", "+9 dB" }, { "10", "+10 dB" }, { "11", "+11 dB" }, { "12", "+12 dB" }, { NULL, NULL } },
+      "0"
+   },
+   {
+      "odin_footbpow_woofer_cutoff",
+      "Woofer Cutoff",
+      NULL,
+      "The lows of the woofer's channel played with Sound Mode Both and Woofer Only: below that many Hz, or all of it (Off).",
+      NULL,
+      NULL,
+      { { "80", "80 Hz" }, { "120", "120 Hz" }, { "160", "160 Hz" }, { "200", "200 Hz" }, { "off", "Off" }, { NULL, NULL } },
+      "120"
+   },
+   {
+      "odin_surfplnt_sound_mode",
+      "Sound Mode",
+      NULL,
+      "Surf Planet has a woofer, fed by the board's second pair of channels: Main, the speakers alone; Both, the woofer's lows mixed in at Woofer Level, as the desktop plays it; 4.0, four channels, the speakers in front and the woofer's channel in the rear (RetroArch folds them for stereo; a RetroArch without multi-channel sound gets Both); Woofer Only, the woofer alone: its channel's lows below Woofer Cutoff.",
+      NULL,
+      NULL,
+      { { "main", "Main" }, { "mix", "Both" }, { "quad", "4.0" }, { "option", "Woofer Only" }, { NULL, NULL } },
+      "mix"
+   },
+   {
+      "odin_surfplnt_option_level",
+      "Woofer Level",
+      NULL,
+      "The woofer of Surf Planet against the speakers, with Sound Mode Both, 4.0 or Woofer Only.",
+      NULL,
+      NULL,
+      { { "-12", "-12 dB" }, { "-11", "-11 dB" }, { "-10", "-10 dB" }, { "-9", "-9 dB" }, { "-8", "-8 dB" }, { "-7", "-7 dB" }, { "-6", "-6 dB" }, { "-5", "-5 dB" }, { "-4", "-4 dB" }, { "-3", "-3 dB" }, { "-2", "-2 dB" }, { "-1", "-1 dB" }, { "0", "0 dB" }, { "1", "+1 dB" }, { "2", "+2 dB" }, { "3", "+3 dB" }, { "4", "+4 dB" }, { "5", "+5 dB" }, { "6", "+6 dB" }, { "7", "+7 dB" }, { "8", "+8 dB" }, { "9", "+9 dB" }, { "10", "+10 dB" }, { "11", "+11 dB" }, { "12", "+12 dB" }, { NULL, NULL } },
+      "0"
+   },
+   {
+      "odin_surfplnt_woofer_cutoff",
+      "Woofer Cutoff",
+      NULL,
+      "The lows of the woofer's channel played with Sound Mode Both and Woofer Only: below that many Hz, or all of it (Off).",
+      NULL,
+      NULL,
+      { { "80", "80 Hz" }, { "120", "120 Hz" }, { "160", "160 Hz" }, { "200", "200 Hz" }, { "off", "Off" }, { NULL, NULL } },
+      "120"
+   },
+   {
+      "odin_rollext_sound_mode",
+      "Sound Mode",
+      NULL,
+      "Rolling Extreme has a woofer, fed by the board's second pair of channels: Main, the speakers alone; Both, the woofer's lows mixed in at Woofer Level, as the desktop plays it; 4.0, four channels, the speakers in front and the woofer's channel in the rear (RetroArch folds them for stereo; a RetroArch without multi-channel sound gets Both); Woofer Only, the woofer alone: its channel's lows below Woofer Cutoff.",
+      NULL,
+      NULL,
+      { { "main", "Main" }, { "mix", "Both" }, { "quad", "4.0" }, { "option", "Woofer Only" }, { NULL, NULL } },
+      "mix"
+   },
+   {
+      "odin_rollext_option_level",
+      "Woofer Level",
+      NULL,
+      "The woofer of Rolling Extreme against the speakers, with Sound Mode Both, 4.0 or Woofer Only.",
+      NULL,
+      NULL,
+      { { "-12", "-12 dB" }, { "-11", "-11 dB" }, { "-10", "-10 dB" }, { "-9", "-9 dB" }, { "-8", "-8 dB" }, { "-7", "-7 dB" }, { "-6", "-6 dB" }, { "-5", "-5 dB" }, { "-4", "-4 dB" }, { "-3", "-3 dB" }, { "-2", "-2 dB" }, { "-1", "-1 dB" }, { "0", "0 dB" }, { "1", "+1 dB" }, { "2", "+2 dB" }, { "3", "+3 dB" }, { "4", "+4 dB" }, { "5", "+5 dB" }, { "6", "+6 dB" }, { "7", "+7 dB" }, { "8", "+8 dB" }, { "9", "+9 dB" }, { "10", "+10 dB" }, { "11", "+11 dB" }, { "12", "+12 dB" }, { NULL, NULL } },
+      "0"
+   },
+   {
+      "odin_rollext_woofer_cutoff",
+      "Woofer Cutoff",
+      NULL,
+      "The lows of the woofer's channel played with Sound Mode Both and Woofer Only: below that many Hz, or all of it (Off).",
+      NULL,
+      NULL,
+      { { "80", "80 Hz" }, { "120", "120 Hz" }, { "160", "160 Hz" }, { "200", "200 Hz" }, { "off", "Off" }, { NULL, NULL } },
+      "120"
+   },
+   {
+      "odin_speedup_sound_mode",
+      "Sound Mode",
+      NULL,
+      "Speed Up has speakers in its seat, with the woofer under it: Main, the front speakers alone; Both, the seat mixed in at Seat Level, as the desktop plays it; 4.0, four channels, the front speakers in front and the seat in the rear (RetroArch folds them for stereo; a RetroArch without multi-channel sound gets Both); Seat Only, the seat alone.",
+      NULL,
+      NULL,
+      { { "main", "Main" }, { "mix", "Both" }, { "quad", "4.0" }, { "option", "Seat Only" }, { NULL, NULL } },
+      "mix"
+   },
+   {
+      "odin_speedup_option_level",
+      "Seat Level",
+      NULL,
+      "The seat of Speed Up against the front speakers, with Sound Mode Both, 4.0 or Seat Only.",
+      NULL,
+      NULL,
+      { { "-12", "-12 dB" }, { "-11", "-11 dB" }, { "-10", "-10 dB" }, { "-9", "-9 dB" }, { "-8", "-8 dB" }, { "-7", "-7 dB" }, { "-6", "-6 dB" }, { "-5", "-5 dB" }, { "-4", "-4 dB" }, { "-3", "-3 dB" }, { "-2", "-2 dB" }, { "-1", "-1 dB" }, { "0", "0 dB" }, { "1", "+1 dB" }, { "2", "+2 dB" }, { "3", "+3 dB" }, { "4", "+4 dB" }, { "5", "+5 dB" }, { "6", "+6 dB" }, { "7", "+7 dB" }, { "8", "+8 dB" }, { "9", "+9 dB" }, { "10", "+10 dB" }, { "11", "+11 dB" }, { "12", "+12 dB" }, { NULL, NULL } },
+      "0"
+   },
+   {
+      "odin_speedup_woofer_cutoff",
+      "Woofer Cutoff",
+      NULL,
+      "The lows of the woofer in the seat: below that many Hz, or all of it (Off).",
       NULL,
       NULL,
       { { "80", "80 Hz" }, { "120", "120 Hz" }, { "160", "160 Hz" }, { "200", "200 Hz" }, { "off", "Off" }, { NULL, NULL } },

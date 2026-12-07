@@ -1,8 +1,10 @@
 /*
- * Odin libretro core: a Gaelco board (ATV Track, Smashing Drive, Gaelco
- * Football) run a frame at a time, as the desktop's AtvGame runs it
- * (host/app/atvtrack_play.cpp), with the controls given as CabinetInputs
- * and the picture taken as the Neon 250's scene.
+ * Odin libretro core: a Gaelco board run a frame at a time, as the
+ * desktop runs it (host/app/atvtrack_play.cpp, gaelco3d_play.cpp,
+ * rollext_play.cpp), with the controls given as CabinetInputs and the
+ * picture taken as the board's scene: the PowerVR boards' (ATV Track,
+ * Smashing Drive, Gaelco Football), the Gaelco 3D's (Speed Up, Surf
+ * Planet, Radikal Bikers, Football Power) and Rolling Extreme's.
  *
  * Odin is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free
@@ -14,6 +16,7 @@
 #define ODIN_LIBRETRO_GAELCO_RUN_HPP
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -23,65 +26,82 @@
 
 #include "odin/host/app/games.hpp"
 #include "odin/machine/boards/atvtrack/atvtrack.hpp"
+#include "odin/machine/boards/gaelco3d/gaelco3d_scene.hpp"
 #include "odin/machine/boards/hikaru/hikaru_host.hpp"
+#include "odin/machine/boards/rollext/d3plus_scene.hpp"
+#include "odin/machine/chips/pmx1/pmx1_scene.hpp"
 
 namespace odin {
 
+/* What a Gaelco board drew: one of three kinds of scene */
+struct GaelcoScene {
+	enum class Kind { NONE, PMX, GAELCO3D, D3PLUS } kind = Kind::NONE;
+	PmxScene pmx;
+	Gaelco3dScene gaelco3d;
+	std::shared_ptr<const D3plusScene> d3plus;
+};
+
+/* How the frame is to be drawn: the picture scale, the upscale mode
+ * (DisplayUpscaleMode), whether the card sorts per pixel, the largest
+ * texture it takes, and the pixels a wide picture adds on each side of a
+ * screen of 640 (PictureHole::wide, 0 for none) */
+struct GaelcoLook {
+	unsigned scale = 1, flat_mode = 0;
+	bool card_sorts = false, native = false;
+	/* The Gaelco 3D's: both fields as the board keeps them, and the edges
+	 * of a wide picture drawn (Display::board_fields, wide_edges) */
+	bool board_fields = true, wide_edges = false;
+	unsigned largest_texture = 0, wide = 0;
+};
+
 class GaelcoRun {
 public:
-	/* `kept`: the file the board keeps its settings in (kept.bin of the
-	 * game's saves), read now and written by power_off; `volume_frames`:
-	 * Smashing Drive's volume set at power-on (VOLUME_UP_FRAMES of a
-	 * START_VOLUMES), none for the others */
-	GaelcoRun(const Game &game, const std::string &kept, std::optional<unsigned> volume_frames);
+	virtual ~GaelcoRun() = default;
+
+	/* The board of a Gaelco game. `kept`: the file the board keeps its
+	 * settings in (kept.bin of the game's saves), read now and written by
+	 * power_off; `volume_frames`: Smashing Drive's volume set at power-on
+	 * (VOLUME_UP_FRAMES of a START_VOLUMES), none for the others */
+	static std::unique_ptr<GaelcoRun> make(const Game &game, const std::string &kept,
+	                                       std::optional<unsigned> volume_frames);
+	/* The machines of the game list it runs */
+	static bool runs(const std::string &machine);
 
 	/* The frames VOLUME + is held after VOLUME - for each of START_VOLUMES */
 	static unsigned volume_up_frames(unsigned start_volume);
 
-	/* One frame with these controls, drawn at that look (AtvTrack::set_look) */
-	void run_frame(const CabinetInputs &in, unsigned fine, unsigned flat_mode, bool card_sorts);
+	/* One frame with these controls, drawn with that look */
+	virtual void run_frame(const CabinetInputs &in, const GaelcoLook &look) = 0;
 	/* The scene of the last frame, if it drew one */
-	PmxScene take_scene() { return m_board->take_scene(); }
-	bool blanked() const { return m_board->dac_blanked(); }
+	virtual GaelcoScene take_scene() = 0;
+	virtual bool blanked() const { return false; }
 
-	unsigned frame() const { return m_board->frame(); }
-	/* Left and right, AtvTrack::DAC_RATE pairs a second; the woofer's pairs */
-	const std::vector<int16_t> &sound() const { return m_board->sound(); }
-	const std::vector<int16_t> &woofer() const { return m_board->woofer(); }
+	virtual unsigned frame() const = 0;
+	/* Frames a second, and pairs of sound a second */
+	virtual double fps() const = 0;
+	virtual double sound_rate() const = 0;
+	/* Left and right; the woofer's channel left in pairs (its lows) */
+	virtual const std::vector<int16_t> &sound() const = 0;
+	virtual const std::vector<int16_t> &woofer() const = 0;
+	/* woofer() is a pair of speakers of its own, its woofer's lows mixed
+	 * in (Speed Up's seat), not a woofer channel */
+	virtual bool seat_sound() const { return false; }
+	/* The lows of the woofer mixed into that seat: below `hz`, all of it
+	 * at 0 (taken at the next frame, from any thread) */
+	virtual void set_woofer_cutoff(double hz) { (void)hz; }
+	/* The pixels of a screen of 640 its main view widens over (HACK, the
+	 * game list's "widescreen"), 0 when it does not widen */
+	virtual unsigned widens() const = 0;
 	/* The outputs as JVS counts them, and how hard each drives (Board) */
-	std::span<const uint8_t> io_outputs() const { return m_outputs; }
-	std::span<const uint8_t> output_levels() const { return m_levels; }
+	virtual std::span<const uint8_t> io_outputs() const = 0;
+	virtual std::span<const uint8_t> output_levels() const = 0;
 	/* The wheel motor's torque, as a drive board's (none without one) */
-	std::optional<int> drive_torque() const;
+	virtual std::optional<int> drive_torque() const = 0;
 
-	bool save_state(const std::string &path) { return m_board->save_state(path); }
-	bool load_state(const std::string &path) { return m_board->load_state(path); }
+	virtual bool save_state(const std::string &path) = 0;
+	virtual bool load_state(const std::string &path) = 0;
 	/* Its settings written to the kept file */
-	void power_off();
-
-private:
-	struct Kick {
-		float x = 0.0f, forward = 0.0f, back = 0.0f;
-		unsigned rise = 0, frames = 0, rested = 0;
-		bool spent = false;
-		AtvTrack::BallSensors::value_type sensors = AtvTrack::BALL_AT_REST;
-	};
-
-	void read_controls(const CabinetInputs &in);
-	void read_kick(const CabinetInputs &in, unsigned player);
-
-	std::string m_kept;
-	std::unique_ptr<AtvTrack> m_board;
-	std::vector<GameControl> m_wiring;
-	std::vector<PortSwitch> m_grounded;
-	std::vector<unsigned> m_grounded_analog;
-	std::array<std::optional<std::array<uint8_t, 2>>, 2> m_balls;
-	unsigned m_volume_down, m_volume_up;
-	unsigned m_coin = 0;
-	Kick m_kick[2];
-	std::array<uint8_t, 3> m_outputs{};
-	std::array<uint8_t, 24> m_levels{};
-	bool m_wheel_motor;
+	virtual void power_off() = 0;
 };
 
 } /* namespace odin */
