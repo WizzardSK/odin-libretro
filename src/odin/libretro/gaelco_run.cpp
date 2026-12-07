@@ -414,9 +414,9 @@ gaelco3d_roms(const Game &game)
 	return roms;
 }
 
-class Gaelco3dRun final : public GaelcoRun {
+class Gaelco3dBoardRun final : public GaelcoRun {
 public:
-	Gaelco3dRun(const Game &game, const std::string &kept);
+	Gaelco3dBoardRun(const Game &game, const std::string &kept);
 
 	void run_frame(const CabinetInputs &in, const GaelcoLook &look) override;
 	GaelcoScene take_scene() override { return std::exchange(m_scene, GaelcoScene{}); }
@@ -471,7 +471,7 @@ private:
 	GaelcoScene m_scene;
 };
 
-Gaelco3dRun::Gaelco3dRun(const Game &game, const std::string &kept)
+Gaelco3dBoardRun::Gaelco3dBoardRun(const Game &game, const std::string &kept)
 	: m_kept(kept), m_board(std::make_unique<Gaelco3d>(gaelco3d_roms(game))), m_wiring(game.controls),
 	  m_grounded(game.grounded_pins), m_speedup(game.machine == "speedup"), m_wheel_motor(game.wheel_motor),
 	  m_balls(ball_sticks(game.controls)), m_texture_rows(texture_slots(game) * (0x400000 / 4096)),
@@ -489,7 +489,7 @@ Gaelco3dRun::Gaelco3dRun(const Game &game, const std::string &kept)
 }
 
 void
-Gaelco3dRun::read_controls(const CabinetInputs &in)
+Gaelco3dBoardRun::read_controls(const CabinetInputs &in)
 {
 	std::array<uint16_t, 4> switches{};
 	std::array<uint8_t, 4> analog{ 0x80, 0x80, 0x80, 0x80 };
@@ -534,7 +534,7 @@ Gaelco3dRun::read_controls(const CabinetInputs &in)
 }
 
 void
-Gaelco3dRun::run_frame(const CabinetInputs &in, const GaelcoLook &look)
+Gaelco3dBoardRun::run_frame(const CabinetInputs &in, const GaelcoLook &look)
 {
 	read_controls(in);
 	/* Above the board's resolution, or wide, the GPU draws each field; a
@@ -765,7 +765,7 @@ std::unique_ptr<GaelcoRun>
 GaelcoRun::make(const Game &game, const std::string &kept, std::optional<unsigned> volume_frames)
 {
 	if (gaelco3d_machine(game.machine))
-		return std::make_unique<Gaelco3dRun>(game, kept);
+		return std::make_unique<Gaelco3dBoardRun>(game, kept);
 	if (rollext_machine(game.machine))
 		return std::make_unique<RollextRun>(game, kept);
 	return std::make_unique<AtvRun>(game, kept, volume_frames);
