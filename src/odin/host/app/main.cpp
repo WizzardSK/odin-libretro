@@ -36,7 +36,10 @@
 #include "odin/host/app/games.hpp"
 #include "odin/host/app/hotkeys.hpp"
 #include "odin/host/app/atvtrack_play.hpp"
+#include "odin/host/app/gaelco3d_play.hpp"
+#include "odin/host/app/rollext_play.hpp"
 #include "odin/machine/boards/hikaru/hikaru.hpp"
+#include "odin/machine/boards/hikaru/hikaru_draw.hpp"
 #include "odin/host/input/keyboard.hpp"
 #include "odin/host/app/library.hpp"
 #include "odin/host/app/log_file.hpp"
@@ -48,6 +51,16 @@
 #include "odin/host/app/settings.hpp"
 #include "odin/host/app/user_files.hpp"
 #include "odin/host/app/version.hpp"
+
+#if defined(__ANDROID__)
+/* SDL's activity calls SDL_main in the library */
+#include <fstream>
+#include <set>
+#include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_main.h>
+#include <sched.h>
+#include <unistd.h>
+#endif
 
 namespace odin {
 namespace {
@@ -62,7 +75,7 @@ load_or_tell(const Options &options, const std::string &name, const GameList &ga
 	std::optional<Game> loaded = games.load_game(files, name);
 
 	if (loaded) {
-		const std::string cabinet = cabinet_of(settings, name);
+		const std::string cabinet = cabinet_of(settings, name, loaded->first_cabinet);
 
 		if (!loaded->use_cabinet(cabinet))
 			std::fprintf(stderr, "ERROR: settings: [players.%s]: not right: cabinet = %s\n", name.c_str(),
@@ -122,9 +135,20 @@ play(const Options &given, const std::string &name, const GameList &games, Setti
 		std::fprintf(stderr, "ERROR: failed to load '%s': can't load game files\n", name.c_str());
 		return Ended::FAILED;
 	}
-	if (game->machine == "atvtrack" || game->machine == "smashdrv") {
-		const Ended ended = play_atvtrack(options, *game, games, settings, settings_file, display, keys, pointers,
-		                                  opened);
+	/* Gaelco's boards: PowerVR (ATV Track, Smashing Drive) or 3D */
+	const bool powervr = game->machine == "atvtrack" || game->machine == "smashdrv";
+
+	if (powervr || gaelco3d_machine(game->machine)) {
+		const auto play_gaelco = powervr ? play_atvtrack : play_gaelco3d;
+		const Ended ended = play_gaelco(options, *game, games, settings, settings_file, display, keys, pointers, opened);
+
+		repeats::end();
+		return ended;
+	}
+	/* Gaelco's TMS320C82 board (Rolling Extreme) */
+	if (rollext_machine(game->machine)) {
+		const Ended ended = play_rollext(options, *game, games, settings, settings_file, display, keys, pointers,
+		                                 opened);
 
 		repeats::end();
 		return ended;
@@ -139,6 +163,7 @@ play(const Options &given, const std::string &name, const GameList &games, Setti
 	if (!board)
 		return Ended::FAILED;
 
+	display.set_widens(game->widescreen ? SCREEN_WIDTH : 0);
 	display.attach(*board, game->title);
 	Controls controls(keys, game->controls, game->outputs, settings, game->name);
 
@@ -147,7 +172,7 @@ play(const Options &given, const std::string &name, const GameList &games, Setti
 
 	const bool network = network_on(settings);
 	std::unique_ptr<OutputsNetwork> outputs =
-		network ? OutputsNetwork::open(game->name, game->outputs) : nullptr;
+		network ? OutputsNetwork::open(game->name, game->outputs, game->drive_first_output) : nullptr;
 
 	const std::unique_ptr<AudioOut> audio = open_sound(options, *game, settings);
 	/* The pads shake unless [players.<game>] says off */
@@ -193,6 +218,7 @@ play(const Options &given, const std::string &name, const GameList &games, Setti
 		ended = Ended::FAILED;
 	}
 	display.detach();
+	display.set_widens(0);
 	repeats::end();
 	return ended;
 }
@@ -267,6 +293,38 @@ games_test_list()
 	return next;
 }
 
+#if defined(__ANDROID__)
+/* The board and the drawing kept off the slow cores of the phone, where
+ * Android may put them; the threads made after take the same cores */
+void
+keep_to_fast_cores()
+{
+	std::vector<long> speeds;
+	std::set<long> tiers;
+
+	for (long cpu = 0, count = sysconf(_SC_NPROCESSORS_CONF); cpu < count && cpu < CPU_SETSIZE; cpu++) {
+		long khz = 0;
+
+		std::ifstream("/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/cpuinfo_max_freq") >> khz;
+		speeds.push_back(khz);
+		if (khz > 0)
+			tiers.insert(khz);
+	}
+	if (tiers.size() < 2)
+		return;
+	/* Two kinds of cores: the big ones; three or more: the two fastest */
+	const long least = tiers.size() >= 3 ? *++tiers.rbegin() : *tiers.rbegin();
+	cpu_set_t set;
+
+	CPU_ZERO(&set);
+	for (size_t cpu = 0; cpu < speeds.size(); cpu++)
+		if (speeds[cpu] >= least)
+			CPU_SET(cpu, &set);
+	if (sched_setaffinity(0, sizeof(set), &set) == 0)
+		std::printf("cpu: kept to the %d cores of %ld MHz and more\n", CPU_COUNT(&set), least / 1000);
+}
+#endif
+
 } /* namespace */
 } /* namespace odin */
 
@@ -276,6 +334,10 @@ main(int argc, char **argv)
 	odin::Options options;
 	odin::GameList games;
 
+#if defined(__ANDROID__)
+	/* The back key comes as a key, not as the end of the activity */
+	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#endif
 	/* With the OpenGL driver of Intel loaded, a process of Windows ends
 	 * without what its buffers still hold: it goes out here. */
 	std::atexit([] { std::fflush(nullptr); });
@@ -291,6 +353,10 @@ main(int argc, char **argv)
 	}
 	odin::start_log(options);
 	odin::print_banner();
+#if defined(__ANDROID__)
+	/* Before the drawing thread, which takes the same cores */
+	odin::keep_to_fast_cores();
+#endif
 	if (parsed != odin::Parsed::RUN) {
 		odin::print_help(argv[0]);
 		return parsed == odin::Parsed::HELP_ASKED ? 0 : 1;

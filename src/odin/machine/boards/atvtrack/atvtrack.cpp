@@ -26,6 +26,7 @@
 #include "odin/machine/boards/atvtrack/atvtrack.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
@@ -399,8 +400,101 @@ void AtvTrack::flash_write(uint32_t offset, uint8_t byte)
 	}
 }
 
+/* ATV Track's slave leaves out what is beside its screen by a slope worked
+ * out each frame, tx = W / 2F (0x8C006CA2-0x8C006CD6), W = 640.0 at
+ * 0x8C0135D4. HACK: the wider W, over 640.0 or a whole width this wrote */
+void AtvTrack::widen_width()
+{
+	constexpr uint32_t AT = 0x0C0135D4, CODE = 0x0C006CA2;
+	constexpr uint16_t WORDS[] = { 0xD443, 0xE014, 0xF447, 0xF49D };
+	const float width = 640.0f + 2.0f * static_cast<float>(m_wide);
+	uint64_t value = 0;
+
+	for (unsigned k = 0; k < 4; k++)
+		if (!slave_read(CODE + 2 * k, 2, value) || value != WORDS[k])
+			return;
+	if (!slave_read(AT, 4, value))
+		return;
+
+	const float was = std::bit_cast<float>(static_cast<uint32_t>(value));
+
+	if (was == width || was < 640.0f || was > 4096.0f || was != std::floor(was))
+		return;
+	slave_write(AT, 4, std::bit_cast<uint32_t>(width));
+}
+
+/* Smashing Drive's slave works tx = W / 2F out again whenever F changes
+ * (0x8C003472-0x8C0034AC, tx at 0x8C012E28). HACK: tx times (320 + wide) /
+ * 320, as the slave reads it back for its root (hook at 0x8C003494) */
+void AtvTrack::widen_slope()
+{
+	const float scale = (320.0f + static_cast<float>(m_wide)) / 320.0f;
+
+	if (scale == m_slope_scale || !slope_code())
+		return;
+	if (!m_hooked) {
+		m_sh[SLAVE]->set_hook(0x0C003494);
+		m_hooked = true;
+	}
+	scale_slope(scale / m_slope_scale);
+	m_slope_scale = scale;
+}
+
+/* Smashing Drive's slave program, where it works tx out (0x8C00348C) */
+bool AtvTrack::slope_code()
+{
+	constexpr uint16_t WORDS[] = { 0xF52A, 0xF228, 0xF243, 0xF42A, 0xF058, 0xF29D };
+	uint64_t value = 0;
+
+	for (unsigned k = 0; k < 6; k++)
+		if (!slave_read(0x0C00348C + 2 * k, 2, value) || value != WORDS[k])
+			return false;
+	return true;
+}
+
+/* After a state: Smashing Drive's slope as it holds it, W / 2F (W at
+ * 0x8C012E14, F at 0x8C012E20) or widened */
+void AtvTrack::read_slope()
+{
+	const auto real = [](uint64_t v) { return std::bit_cast<float>(static_cast<uint32_t>(v)); };
+	uint64_t tx = 0, w = 0, f = 0;
+
+	if (!slope_code() || !slave_read(0x0C012E28, 4, tx) || !slave_read(0x0C012E14, 4, w) ||
+	    !slave_read(0x0C012E20, 4, f))
+		return;
+
+	const float ratio = real(tx) / (real(w) / (2.0f * real(f)));
+
+	m_slope_scale = ratio > 1.0001f && ratio < 4.0f ? ratio : 1.0f;
+}
+
+/* Smashing Drive's tx times `factor`, and its root after it */
+void AtvTrack::scale_slope(float factor)
+{
+	constexpr uint32_t TX = 0x0C012E28, ROOT = 0x0C100308;
+	uint64_t value = 0;
+
+	if (factor == 1.0f || !slave_read(TX, 4, value))
+		return;
+
+	const float tx = std::bit_cast<float>(static_cast<uint32_t>(value)) * factor;
+
+	slave_write(TX, 4, std::bit_cast<uint32_t>(tx));
+	slave_write(ROOT, 4, std::bit_cast<uint32_t>(std::sqrt(1.0f + tx * tx)));
+}
+
+/* The slave reads Smashing Drive's new tx back for its root: widened first
+ * (widen_slope) */
+void AtvTrack::Bus::hook()
+{
+	if (m_which == SLAVE)
+		m_board.scale_slope(m_board.m_slope_scale);
+}
+
 void AtvTrack::run_frame()
 {
+	widen_width();
+	widen_slope();
 	m_sound.clear();
 	m_woofer.clear();
 	if (m_motion_platform)
@@ -476,6 +570,99 @@ void AtvTrack::control_write(uint32_t value)
 		m_sh[SLAVE]->set_run(Sh4Run::Stopped);
 	}
 	m_slave_running = run;
+}
+
+namespace {
+/* Where ATV Track and Smashing Drive keep the ranges they learn for their
+ * analog channels (preuves/calibrage-volant-20261116): four 32-bit records
+ * {low, reading, high, value}, read once the first words of one of its
+ * routines show that the program in RAM is the known one. A record holds
+ * at least the game's own window: ATV Track's routine sets 114 to 142
+ * after boot (before that, the records hold 100 to 156 and no reading);
+ * Smashing Drive's program comes with 100 to 156 */
+struct LearnedAt {
+	uint32_t code;
+	std::array<uint16_t, 8> words;
+	uint32_t records;
+	int low, high;
+};
+constexpr LearnedAt PMX_RANGES[] = {
+	/* ATV Track, both sets: the routine that sets the window */
+	{ 0x0C04C614, { 0xD535, 0x9768, 0x6153, 0x6453, 0x6673, 0x7140, 0x3412, 0x760E }, 0x0C0A1DC0, 114, 142 },
+	/* Smashing Drive, the three sets: the routine that widens it */
+	{ 0x0C0077B4, { 0x2FE6, 0xEE00, 0x2FD6, 0xC741, 0x2FC6, 0xEC04, 0xD43E, 0xE600 }, 0x0C0765E4, 100, 156 },
+};
+
+/* `size` bytes of the master's SDRAM at `addr` */
+uint32_t sdram(const std::vector<uint8_t> &ram, uint32_t addr, size_t size)
+{
+	uint32_t value = 0;
+
+	std::memcpy(&value, ram.data() + (addr - SDRAM) % ram.size(), size);
+	return value;
+}
+
+/* The known program in RAM: all the words of its routine are there */
+const LearnedAt *known_program(const std::vector<uint8_t> &ram)
+{
+	for (const LearnedAt &at : PMX_RANGES) {
+		bool known = true;
+
+		for (size_t i = 0; i < at.words.size() && known; i++)
+			known = sdram(ram, at.code + 2 * static_cast<uint32_t>(i), 2) == at.words[i];
+		if (known)
+			return &at;
+	}
+	return nullptr;
+}
+}
+
+/* The game's records, when they hold at least its window and a reading:
+ * never a memory test's patterns */
+std::optional<LearnedRanges> AtvTrack::learned_ranges() const
+{
+	const LearnedAt *const at = known_program(m_master_ram);
+
+	if (!at)
+		return std::nullopt;
+
+	LearnedRanges ranges;
+	bool read = false;
+
+	for (unsigned i = 0; i < ranges.size(); i++) {
+		const uint32_t record = at->records + 16 * i;
+		const int low = static_cast<int32_t>(sdram(m_master_ram, record, 4));
+		const int reading = static_cast<int32_t>(sdram(m_master_ram, record + 4, 4));
+		const int high = static_cast<int32_t>(sdram(m_master_ram, record + 8, 4));
+
+		if (low < 0 || low > at->low || high < at->high || high > 255 || reading < 0 || reading > 255)
+			return std::nullopt;
+		read = read || reading != 0;
+		ranges[i] = { low, high };
+	}
+	if (!read)
+		return std::nullopt;
+	return ranges;
+}
+
+/* Writes into the records of the same program learned_ranges reads */
+void AtvTrack::widen_ranges(const LearnedRanges &kept)
+{
+	const LearnedAt *const at = known_program(m_master_ram);
+	const std::optional<LearnedRanges> now = learned_ranges();
+
+	if (!at || !now)
+		return;
+
+	const LearnedRanges wide = widened(*now, kept);
+
+	for (unsigned i = 0; i < wide.size(); i++) {
+		uint8_t *const record = m_master_ram.data() + (at->records + 16 * i - SDRAM) % m_master_ram.size();
+		const int32_t low = wide[i].low, high = wide[i].high;
+
+		std::memcpy(record, &low, 4);
+		std::memcpy(record + 8, &high, 4);
+	}
 }
 
 /* SDRAM mirrored further into area 3: the boot program sizes it this way */

@@ -179,6 +179,12 @@ set_icon(SDL_Window *window)
 SDL_Window *
 make_window(uint64_t flags)
 {
+#if defined(__ANDROID__)
+	/* A phone: the whole screen, which SDL keeps without the bars of the
+	 * system (immersive), the app back in front too; a window not on the
+	 * whole display has SDL show them (SDLActivity.setWindowStyle) */
+	flags |= SDL_WINDOW_FULLSCREEN;
+#endif
 	SDL_Window *const window = SDL_CreateWindow("Odin", Renderer::WIDTH, Renderer::HEIGHT, flags | SDL_WINDOW_RESIZABLE);
 
 	if (!window) {
@@ -241,6 +247,7 @@ Display::Display(const Keyboard &keys, const Options &options, SDL_Window *windo
 	  m_show_speed(options.show_speed), m_vsync(options.vsync),
 	  m_wait_on_time(false), m_wait_late(false), m_waits(false),
 	  m_frame(0), m_scale(options.scale), m_anisotropy(options.anisotropy), m_upscale_mode(options.upscale_mode),
+	  m_board_fields(options.board_fields), m_wide_edges(options.wide_edges), m_aspect(options.aspect),
 	  m_filter(find_filter(options.filter)), m_logged(false),
 	  m_picture{ 0, Renderer::WIDTH, Renderer::HEIGHT },
 	  m_late(env_flag("ODIN_LATE_DRAW")), m_held(false), m_late_draw(0),
@@ -335,6 +342,7 @@ Display::attach_scenes(const std::string &game, const std::string &title)
 		m_own_built = 1;
 		m_own_native = m_own->draws_native();
 		m_own_sorts = m_own->sorts_per_pixel();
+		m_own_largest = m_own->largest_texture();
 		m_graphics->set_waits(false);
 		m_waits = false;
 	});
@@ -357,6 +365,30 @@ Display::set_scene(PmxScene scene)
 {
 	finish();
 	m_own_scene = std::move(scene);
+	m_own_is_gaelco3d = false;
+	m_own_d3plus.reset();
+	m_own_fresh = true;
+}
+
+void
+Display::set_scene(Gaelco3dScene scene)
+{
+	finish();
+	/* The palette the previous scene brought, if it was not drawn */
+	if (m_own_fresh && m_own_is_gaelco3d && scene.palette.empty())
+		scene.palette = std::move(m_own_gaelco3d.palette);
+	m_own_gaelco3d = std::move(scene);
+	m_own_is_gaelco3d = true;
+	m_own_d3plus.reset();
+	m_own_fresh = true;
+}
+
+void
+Display::set_scene(std::shared_ptr<const D3plusScene> scene)
+{
+	finish();
+	m_own_d3plus = std::move(scene);
+	m_own_is_gaelco3d = false;
 	m_own_fresh = true;
 }
 
@@ -373,14 +405,21 @@ Display::set_blank(bool blank)
 void
 Display::draw_own(bool late, unsigned w, unsigned h, bool bar)
 {
-	m_own->set_filter(m_filter);
+	/* The screens of the cabinets are 4:3 tubes: none for a wide picture */
+	m_own->set_filter(m_hole.wide ? std::string() : m_filter);
 	if (m_own_fresh) {
 		/* It rebuilds its pictures each time */
-		if (m_scale != m_own_built) {
-			m_own->set_scale(m_scale);
+		if (m_scale != m_own_built || m_hole.wide != m_own_wide) {
+			m_own->set_size(m_scale, m_hole.wide);
 			m_own_built = m_scale;
+			m_own_wide = m_hole.wide;
 		}
-		m_own->draw_pmx(m_own_scene, m_anisotropy);
+		if (m_own_d3plus)
+			m_own->draw_d3plus(*m_own_d3plus);
+		else if (m_own_is_gaelco3d)
+			m_own->draw_gaelco3d(m_own_gaelco3d);
+		else
+			m_own->draw_pmx(m_own_scene, m_anisotropy);
 		m_own_fresh = false;
 	}
 	if (m_own_blank) {
@@ -410,6 +449,7 @@ Display::detach()
 	if (m_own) {
 		run([this] { m_own.reset(); });
 		m_own_scene = {};
+		m_own_d3plus.reset();
 		m_own_fresh = m_own_blank = false;
 		m_picture.id = 0;
 		m_title = "Odin";
@@ -819,6 +859,7 @@ Display::end_frame(unsigned frame, bool late, BarState *bar)
 			draw_own(late, static_cast<unsigned>(w), static_cast<unsigned>(h), over);
 		});
 		show_speed();
+		print_speed();
 		return;
 	}
 	m_renderer->take_frame(frame, static_cast<unsigned>(w), static_cast<unsigned>(h), m_hole);
@@ -848,7 +889,8 @@ Display::draw(bool late, unsigned window_w, unsigned window_h, bool bar)
 	m_renderer->set_scale(m_scale);
 	m_renderer->set_upscale_mode(m_upscale_mode);
 	m_renderer->set_anisotropy(m_anisotropy);
-	m_renderer->set_filter(m_filter);
+	/* The screens of the cabinets are 4:3 tubes: none for a wide picture */
+	m_renderer->set_filter(m_hole.wide ? std::string() : m_filter);
 	m_renderer->draw_frame();
 	m_picture = m_renderer->frame_picture();
 	draw_over(window_w, window_h, bar);

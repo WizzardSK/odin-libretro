@@ -48,7 +48,7 @@ inline constexpr const char *VSYNCS[] = { "off", "on", "adaptive" };
 inline constexpr DisplaySides SIDES = DisplaySides::BEZEL;
 inline constexpr const char *SIDES_NAMES[] = { "off", "blur", "image" };
 /* The graphics API by default, and the names of odin.ini */
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__ANDROID__)
 inline constexpr DisplayApi API = DisplayApi::VULKAN;
 #else
 inline constexpr DisplayApi API = DisplayApi::OPENGL;
@@ -57,6 +57,15 @@ inline constexpr const char *APIS[] = { "opengl", "vulkan" };
 /* The names of the upscaling modes in odin.ini (DisplayUpscaleMode), raw
  * by default */
 inline constexpr const char *UPSCALE_MODES[] = { "raw", "snap", "native" };
+/* [display] gaelco3d_fields: one picture per field, or both fields as the
+ * board keeps them (the default) */
+inline constexpr const char *GAELCO3D_FIELDS[] = { "one_picture", "board" };
+/* [display] gaelco3d_edges, above the board's resolution: each polygon on
+ * its own outline (the default), or half a board pixel wider on every side,
+ * as the board's line ends make it at 1x (note 124) */
+inline constexpr const char *GAELCO3D_EDGES[] = { "fine", "wide" };
+/* [display] aspect (DisplayAspect), 4:3 by default */
+inline constexpr const char *ASPECTS[] = { "4:3", "16:9", "screen" };
 
 /* What Odin runs with: the command line, and odin.ini where it says
  * nothing (with_settings) */
@@ -157,11 +166,16 @@ bool vibration_on(const Settings &settings, const std::string &game);
  * those whose files are all there (off, when it does not say, or on);
  * variants, the versions of a game ("parent" in the list) too (on, when it
  * does not say, or off); systems, those of these systems ("hikaru",
- * "gaelco", apart by commas; all, when it does not say). The last right line of
+ * "gaelco", "gaelco3d", apart by commas; all, when it does not say). The last right line of
  * each says. */
+/* The size of the tiles of the library ([library] size): all on the screen,
+ * or four or three on a row, the rows that do not fit scrolled */
+inline constexpr const char *LIBRARY_SIZES[] = { "auto", "large", "huge" };
+
 struct LibraryFilter {
 	bool owned_only = false, variants = true;
 	std::vector<std::string> systems;	/* none: all */
+	size_t size = 0;			/* LIBRARY_SIZES */
 
 	bool operator==(const LibraryFilter &) const = default;
 	bool shows(const std::string &machine, bool variant, bool owned) const
@@ -228,13 +242,16 @@ inline constexpr int WHEEL_ROTATIONS[] = { 0, 270, 360, 540, 900, 1080 };
 inline constexpr int WHEEL_ROTATION = 0;
 std::optional<int> wheel_rotation_named(const std::string &value);
 int wheel_rotation_of(const Settings &settings, const std::string &game);
+/* [players.<game>] keep_calibration: the ranges the game learned, restored
+ * at its next start (experimental; off by default) */
+bool keeps_calibration_of(const Settings &settings, const std::string &game);
 /* [players.<game>] device1, device2: the kind of device a player chose
  * (DEVICE_NAMES, seats.hpp; nothing: Odin picks); the last line says */
 std::optional<InputDevice> device_named(const std::string &value);
 std::optional<InputDevice> device_chosen(const Settings &settings, const std::string &game, unsigned player);
 /* [players.<game>] cabinet: the id of the cabinet of the game played
  * (Game::cabinets; "standard": that of the list, when it does not say) */
-std::string cabinet_of(const Settings &settings, const std::string &game);
+std::string cabinet_of(const Settings &settings, const std::string &game, const std::string &first = "standard");
 
 /* The way of playing of the page Audio: 0 the main board, 1 both, 2 four
  * channels, -1 the optional board alone */

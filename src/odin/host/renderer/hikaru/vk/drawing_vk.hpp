@@ -60,9 +60,10 @@ public:
 	VkDrawing(const VkDrawing &) = delete;
 	VkDrawing &operator=(const VkDrawing &) = delete;
 
-	void set_scale(unsigned scale) override;
+	void set_size(unsigned scale, unsigned wide) override;
 	bool draws_native() const override { return m_card.geometry_shaders(); }
 	bool sorts_per_pixel() const override { return m_card.geometry_shaders(); }
+	unsigned largest_texture() const override { return m_card.limits().maxImageDimension2D; }
 
 	void begin_scene(const odin_display_list_t &list, const SceneDebug &debug) override;
 	void clear_depth() override;
@@ -109,6 +110,8 @@ public:
 	void compose(const Compose &compose, unsigned shown, const bool layers[2]) override;
 	void present(PictureRect rect, unsigned window_w, unsigned window_h) override;
 	void draw_pmx(const PmxScene &scene, unsigned anisotropy) override;
+	void draw_gaelco3d(const Gaelco3dScene &scene) override;
+	void draw_d3plus(const D3plusScene &scene) override;
 	void prepare_pmx(const std::vector<uint64_t> &keys,
 	                 const std::function<void(unsigned, unsigned)> &progress) override;
 	void list_pmx_in(const std::string &path) override;
@@ -127,6 +130,12 @@ public:
 private:
 	struct Pmx;
 	std::shared_ptr<Pmx> m_pmx;
+	/* The pipelines and images of the Gaelco 3D boards (gaelco3d_vk.cpp) */
+	struct Gaelco3d;
+	std::shared_ptr<Gaelco3d> m_gaelco3d;
+	/* The pipelines and images of Rolling Extreme (d3plus_vk.cpp) */
+	struct D3plus;
+	std::shared_ptr<D3plus> m_d3plus;
 	/* Descriptor sets of one layout, each kept until it is freed, from
 	 * pools made as they fill */
 	struct KeptSets {
@@ -165,15 +174,16 @@ private:
 	static constexpr uint32_t FRAME_PICTURE = 1;
 	static constexpr VkFormat PICTURE_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
 
-	unsigned width() const { return SCREEN_WIDTH * m_scale; }
+	unsigned width() const { return (SCREEN_WIDTH + 2 * m_wide) * m_scale; }
 	unsigned height() const { return SCREEN_HEIGHT * m_scale; }
 	vk::Image &kept(unsigned i) { return m_kept[i]; }
 	void build_pictures();
 	void destroy_pictures(bool kept_too);
 	vk::Image make_picture(unsigned w, unsigned h);
 	void clear(VkCommandBuffer cb, vk::Image &image, float alpha);
-	/* A copy, each pixel the nearest */
-	void copy_picture(VkCommandBuffer cb, vk::Image &from, vk::Image &to);
+	/* A copy, each pixel the nearest, into `to` but `inset` pixels on
+	 * each side */
+	void copy_picture(VkCommandBuffer cb, vk::Image &from, vk::Image &to, int32_t inset = 0);
 	/* All of a picture of the scale into another as it is: its colour, or
 	 * its depth */
 	void copy_whole(VkCommandBuffer cb, vk::Image &from, vk::Image &to,
@@ -215,7 +225,7 @@ private:
 
 	vk::Context &m_card;
 	const vk::Functions &m_fn;
-	unsigned m_scale = 1;
+	unsigned m_scale = 1, m_wide = 0;
 	/* Where a list is drawn; the KEPT pictures (the two 3D buffers, then
 	 * the pipe of the last three lists); the picture of the frame; one
 	 * of the size of the screen of the hardware for the save states */

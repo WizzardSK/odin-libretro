@@ -109,7 +109,7 @@ file_of(const json_t *datum, const std::string &parent)
 std::optional<std::vector<uint8_t>>
 load_datum(const json_t *datum, RomFiles &files, const Game &game)
 {
-	const std::optional<RomFiles::File> file = file_of(datum, game.parent);
+	const std::optional<RomFiles::File> file = file_of(datum, game.cloneof);
 	std::string where;
 
 	if (!file)
@@ -276,8 +276,8 @@ player_of(const json_t *player)
  * or "positions"; "role", and "player" when it is 2; a switch may have
  * "keys", a list of key names, "pad", a list of inputs of the gamepad,
  * and "wheel", a part of a known wheel; an analog control that is no
- * pedal "invertible"; on a Gaelco board, "port" for a switch, "span" or
- * "ball" for an analog control}. */
+ * pedal "invertible", or "mouse"; a lever "shifter"; on a Gaelco board,
+ * "port" for a switch, "span" or "ball" for an analog control}. */
 std::optional<GameControl>
 parse_control(const json_t *control)
 {
@@ -297,14 +297,17 @@ parse_control(const json_t *control)
 	const json_t *const span = json_object_get(control, "span");
 	const json_t *const ball = json_object_get(control, "ball");
 	const json_t *const invertible = json_object_get(control, "invertible");
+	const json_t *const mouse = json_object_get(control, "mouse");
+	const json_t *const shifter = json_object_get(control, "shifter");
 	const auto parsed_role = role ? parse_role(role) : std::nullopt;
 
 	if (!name || !name[0] || !is_id(id) || (button != nullptr) + (analog != nullptr) + (positions != nullptr) != 1 ||
 	    !parsed_role || !player_right(player) ||
 	    (keys && (!button || !json_array_size(keys))) || (pad && (!button || !json_array_size(pad))) ||
 	    (wheel && (!button || !json_is_string(wheel))) ||
-	    (pin && !button) || ((span || ball) && !analog) || (span && ball) ||
-	    (invertible && (!analog || !json_is_boolean(invertible))))
+	    (pin && !button && !positions) || ((span || ball) && !analog) || (span && ball) ||
+	    (invertible && (!analog || !json_is_boolean(invertible))) || (mouse && (!analog || !json_is_boolean(mouse))) ||
+	    (shifter && (!positions || !json_is_boolean(shifter))))
 		return std::nullopt;
 	if (pin) {
 		out.port = parse_pin(pin);
@@ -358,6 +361,7 @@ parse_control(const json_t *control)
 			return std::nullopt;
 		out.type = GameControl::Type::ANALOG;
 		out.invertible = json_is_true(invertible);
+		out.mouse = json_is_true(mouse);
 		out.analog = static_cast<uint8_t>(json_integer_value(analog));
 		out.low = *low;
 		return out;
@@ -365,6 +369,7 @@ parse_control(const json_t *control)
 	if (!json_array_size(positions) || out.role != Role::GEAR)
 		return std::nullopt;
 	out.type = GameControl::Type::POSITIONS;
+	out.shifter = json_is_true(shifter);
 	for (size_t i = 0; i < json_array_size(positions); i++) {
 		const json_t *const position = json_array_get(positions, i);
 		const char *const position_name = json_string_value(json_object_get(position, "name"));
@@ -386,13 +391,14 @@ parse_control(const json_t *control)
 }
 
 /* An output: {"name": ..., "id": ..., "output": 1 to 32, "role":
- * "rumble", "mute", "lamp", "lock" or "counter", and "player" when it is
+ * "rumble", "mute", "lamp", "lock", "coin_lock" or "counter", and "player" when it is
  * 2}. */
 std::optional<GameOutput>
 parse_output(const json_t *output)
 {
 	static const std::pair<const char *, GameOutput::Role> ROLES[] = {
 		{ "lamp", GameOutput::Role::LAMP }, { "lock", GameOutput::Role::LOCK },
+		{ "coin_lock", GameOutput::Role::COIN_LOCK },
 		{ "rumble", GameOutput::Role::RUMBLE }, { "mute", GameOutput::Role::MUTE },
 		{ "counter", GameOutput::Role::COUNTER },
 	};
@@ -430,6 +436,22 @@ parse_link(const json_t *link, Game::Link &out)
 		return false;
 	out.cabinets = static_cast<unsigned>(json_integer_value(cabinets));
 
+	const json_t *const names = json_object_get(link, "names"), *const off = json_object_get(link, "off");
+
+	if (names && (!json_is_array(names) || json_array_size(names) != out.cabinets))
+		return false;
+	for (size_t i = 0; i < json_array_size(names); i++) {
+		const char *const name = json_string_value(json_array_get(names, i));
+
+		if (!name || !name[0])
+			return false;
+		out.names.emplace_back(name);
+	}
+	if (off && (!json_is_string(off) || !json_string_value(off)[0]))
+		return false;
+	if (off)
+		out.off = json_string_value(off);
+
 	const json_t *const seat = json_object_get(link, "seat");
 
 	if (!seat)
@@ -450,15 +472,16 @@ parse_link(const json_t *link, Game::Link &out)
 	const json_t *const letter = json_object_get(seat, "letter");
 
 	const bool known = in && (!std::strcmp(in, "mie") || !std::strcmp(in, "backup") || !std::strcmp(in, "flash") ||
-	                          !std::strcmp(in, "nand"));
+	                          !std::strcmp(in, "nand") || !std::strcmp(in, "eeprom"));
 
 	if (!known || !byte || !shift || !bits || !first || *bits == 0 || *shift + *bits > 8 ||
 	    (letter && !json_is_boolean(letter)))
 		return false;
-	out.seat_in = !std::strcmp(in, "mie")   ? Game::Link::In::MIE
-	              : !std::strcmp(in, "flash") ? Game::Link::In::FLASH
-	              : !std::strcmp(in, "nand")  ? Game::Link::In::NAND
-	                                          : Game::Link::In::BACKUP;
+	out.seat_in = !std::strcmp(in, "mie")    ? Game::Link::In::MIE
+	              : !std::strcmp(in, "flash")  ? Game::Link::In::FLASH
+	              : !std::strcmp(in, "nand")   ? Game::Link::In::NAND
+	              : !std::strcmp(in, "eeprom") ? Game::Link::In::EEPROM
+	                                           : Game::Link::In::BACKUP;
 	out.seat_byte = *byte;
 	out.seat_shift = *shift;
 	out.seat_bits = *bits;
@@ -631,9 +654,9 @@ grounded_of(const json_t *list, std::vector<JvsSwitch> &out, std::vector<PortSwi
 }
 
 /* Whether a control goes where its board takes it: on a Gaelco board
- * (atvtrack.hpp) a switch to a pin, an analog control to a channel of the
- * ADC or to half a ball, the side with its low end left, the forward half
- * with it up; on the Hikaru to none of those */
+ * (atvtrack.hpp) a button or a lever (Speed Up's gear) to a pin, an analog
+ * control to a channel of the ADC or to half a ball, the side with its low
+ * end left, the forward half with it up; on the Hikaru to none of those */
 bool
 goes_right(const GameControl &control, bool gaelco)
 {
@@ -641,10 +664,8 @@ goes_right(const GameControl &control, bool gaelco)
 
 	if (!gaelco)
 		return !control.port && !control.span && !ball;
-	if (control.type == GameControl::Type::BUTTON)
-		return control.port.has_value();
 	if (control.type != GameControl::Type::ANALOG)
-		return false;
+		return control.port.has_value();
 	if (control.span)
 		return control.analog < 4;
 	return ball && control.low == (control.ball == GameControl::Ball::SIDE ? GameControl::Low::LEFT
@@ -656,7 +677,8 @@ goes_right(const GameControl &control, bool gaelco)
 bool
 wired(const Game &game)
 {
-	const bool gaelco = game.machine == "atvtrack" || game.machine == "smashdrv";
+	const bool gaelco = game.machine == "atvtrack" || game.machine == "smashdrv" || gaelco3d_machine(game.machine) ||
+	                    rollext_machine(game.machine);
 	unsigned halves[2][2] = {};	/* [player][side, forward] */
 
 	for (const GameControl &control : game.controls) {
@@ -745,7 +767,12 @@ read_cabinet(const json_t *rom, const json_t *cabinet, size_t c, Game &game)
 			return false;
 		}
 	}
-	if (const json_t *const setting = json_object_get(cabinet, "nand_setting")) {
+	for (const char *const key : { "nand_setting", "eeprom_setting" }) {
+		const json_t *const setting = json_object_get(cabinet, key);
+
+		if (!setting)
+			continue;
+
 		const auto byte = parse_hex_number(json_object_get(setting, "byte"), 2);
 		const json_t *const value = json_object_get(setting, "value"), *const standard = json_object_get(setting, "standard");
 		const auto a_byte = [](const json_t *v) {
@@ -753,12 +780,13 @@ read_cabinet(const json_t *rom, const json_t *cabinet, size_t c, Game &game)
 		};
 
 		if (!byte || !a_byte(value) || !a_byte(standard)) {
-			std::fprintf(stderr, "ERROR: game '%s': cabinet '%s': \"nand_setting\" is not a byte, its value and "
-			             "the standard one\n", name, id);
+			std::fprintf(stderr, "ERROR: game '%s': cabinet '%s': \"%s\" is not a byte, its value and "
+			             "the standard one\n", name, id, key);
 			return false;
 		}
-		kept.nand_setting = Game::Cabinet::Setting{ *byte, static_cast<uint8_t>(json_integer_value(value)),
-		                                            static_cast<uint8_t>(json_integer_value(standard)) };
+		(std::strcmp(key, "nand_setting") ? kept.eeprom_setting : kept.nand_setting) =
+			Game::Cabinet::Setting{ *byte, static_cast<uint8_t>(json_integer_value(value)),
+			                        static_cast<uint8_t>(json_integer_value(standard)) };
 	}
 	if (json_object_get(cabinet, "motion_platform")) {
 		bool on = false;
@@ -773,6 +801,25 @@ read_cabinet(const json_t *rom, const json_t *cabinet, size_t c, Game &game)
 		if (!read_true_false(cabinet, "seated", name, on))
 			return false;
 		kept.seated = on;
+	}
+	if (json_object_get(cabinet, "wheel_motor")) {
+		bool on = false;
+
+		if (!read_true_false(cabinet, "wheel_motor", name, on))
+			return false;
+		kept.wheel_motor = on;
+	}
+	if (const json_t *const woofer = json_object_get(cabinet, "woofer")) {
+		bool on = false;
+
+		if (json_is_string(woofer) && !std::strcmp(json_string_value(woofer), "optional")) {
+			kept.woofer = true;
+			kept.woofer_optional = true;
+		} else if (!read_true_false(cabinet, "woofer", name, on)) {
+			return false;
+		} else {
+			kept.woofer = on;
+		}
 	}
 	if (const json_t *const outputs = json_object_get(cabinet, "outputs")) {
 		kept.outputs.emplace();
@@ -841,7 +888,9 @@ read_options(const json_t *rom, Game &game)
 	    !read_true_false(rom, "option_vibration", name, game.option_vibration) ||
 	    !read_true_false(rom, "woofer", name, game.woofer) ||
 	    !read_true_false(rom, "wheel_motor", name, game.wheel_motor) ||
-	    !read_true_false(rom, "motion_platform", name, game.motion_platform))
+	    !read_true_false(rom, "learns_range", name, game.learns_range) ||
+	    !read_true_false(rom, "motion_platform", name, game.motion_platform) ||
+	    !read_true_false(rom, "widescreen", name, game.widescreen))
 		return false;
 	if (game.woofer && (game.option_speakers || game.option_vibration)) {
 		std::fprintf(stderr, "ERROR: game '%s': \"woofer\" with an optional sound board\n", name);
@@ -876,7 +925,7 @@ read_sound_parts(const json_t *rom, Game &game)
 	static const std::pair<const char *, Place> PLACES[] = {
 		{ "front_left", Place::FRONT_LEFT }, { "front_right", Place::FRONT_RIGHT }, { "base", Place::BASE },
 		{ "panel", Place::PANEL }, { "seat_left", Place::SEAT_LEFT }, { "seat_right", Place::SEAT_RIGHT },
-		{ "seat", Place::SEAT },
+		{ "seat", Place::SEAT }, { "dash_left", Place::DASH_LEFT }, { "dash_right", Place::DASH_RIGHT },
 	};
 	const char *const name = game.name.c_str();
 	const json_t *const parts = json_object_get(rom, "sound_parts");
@@ -1010,7 +1059,7 @@ Game::shaker(unsigned player) const
 			out += (out.empty() ? "from output " : ", ") + output.name;
 	if (out.empty() && player == 0 && option_vibration)
 		out = option_wired() ? "from the panel shaker" : "from the seat shaker (the main board's lows)";
-	if (out.empty() && player == 0 && drive_first_output)
+	if (out.empty() && player == 0 && (drive_first_output || wheel_motor))
 		out = "from the jolts of the cabinet's wheel";
 	return out;
 }
@@ -1021,13 +1070,13 @@ Game::shaker_experimental(unsigned player) const
 	for (const GameOutput &output : outputs)
 		if (output.role == GameOutput::Role::RUMBLE && output.player == player)
 			return false;
-	return player == 0 && (option_vibration || drive_first_output);
+	return player == 0 && (option_vibration || drive_first_output || wheel_motor);
 }
 
 bool
 Game::option_wired() const
 {
-	return std::none_of(sound_parts.begin(), sound_parts.end(), [this](const SoundPart &part) {
+	return woofer_wired && std::none_of(sound_parts.begin(), sound_parts.end(), [this](const SoundPart &part) {
 		return part.option && part.kind == SoundPart::Kind::UNWIRED &&
 		       (part.cabinet.empty() || part.cabinet == cabinet);
 	});
@@ -1046,6 +1095,10 @@ Game::use_cabinet(const std::string &id)
 				motion_platform = *other.motion_platform;
 			if (other.seated)
 				seated = *other.seated;
+			if (other.wheel_motor)
+				wheel_motor = *other.wheel_motor;
+			if (other.woofer)
+				woofer_wired = *other.woofer;
 			if (other.outputs)
 				outputs = *other.outputs;
 			grounded_analog = other.grounded_analog;
@@ -1249,7 +1302,8 @@ GameList::missing(RomFiles &files, const std::string &name) const
 {
 	const json_t *const rom = find(name);
 	const json_t *const sections = json_object_get(rom, "sections");
-	const char *const parent = json_string_value(json_object_get(rom, "parent"));
+	const char *const cloneof = json_string_value(json_object_get(rom, "cloneof"));
+	const char *const parent = cloneof ? cloneof : json_string_value(json_object_get(rom, "parent"));
 	std::vector<RomFiles::File> out;
 
 	for (size_t i = 0; i < json_array_size(sections); i++) {
@@ -1326,6 +1380,8 @@ GameList::describe(const std::string &name) const
 	game.machine = json_string_value(json_object_get(rom, "mach"));
 	if (const char *const parent = json_string_value(json_object_get(rom, "parent")))
 		game.parent = parent;
+	const char *const cloneof = json_string_value(json_object_get(rom, "cloneof"));
+	game.cloneof = cloneof ? cloneof : game.parent;
 	const char *const io = json_string_value(json_object_get(rom, "io"));
 	game.io_board = io ? io : "837-13551";
 	if (!read_title(rom, game) || !read_controls(rom, game) || !read_outputs(rom, game) || !ids_once(game) ||
@@ -1333,6 +1389,15 @@ GameList::describe(const std::string &name) const
 	    !read_boards(rom, game) ||
 	    !read_chips(rom, game))
 		return std::nullopt;
+	if (const char *const first = json_string_value(json_object_get(rom, "cabinet"))) {
+		const auto named = [first](const Game::Cabinet &c) { return c.id == first; };
+
+		if (std::strcmp(first, "standard") && std::none_of(game.cabinets.begin(), game.cabinets.end(), named)) {
+			std::fprintf(stderr, "ERROR: game '%s': \"cabinet\": no cabinet '%s'\n", name.c_str(), first);
+			return std::nullopt;
+		}
+		game.first_cabinet = first;
+	}
 	return game;
 }
 

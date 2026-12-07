@@ -59,6 +59,8 @@ constexpr float TILE_W = 4.0f;
 constexpr float TILE_H = 3.0f;
 constexpr int COLUMNS = 3;
 constexpr int MOST_COLUMNS = 8;
+/* The tiles on a row of each LIBRARY_SIZES, 0 as many as fit */
+constexpr int SIZE_COLUMNS[] = { 0, 4, 3 };
 constexpr float TILE_CUT = 5.0f;
 constexpr float SHEET_CUT = 8.0f;
 /* A game that cannot be played: its picture that dim */
@@ -77,6 +79,12 @@ system_name(const std::string &system)
 {
 	if (system == "hikaru")
 		return "SEGA Hikaru";
+	if (system == "gaelco3d")
+		return "Gaelco 3D";
+	if (system == "gaelco")
+		return "Gaelco PowerVR";
+	if (system == "c82")
+		return "Gaelco C82";
 
 	std::string name = system;
 
@@ -113,11 +121,12 @@ wrapped(ImDrawList *list, ImVec2 at, float width, float size, ImU32 colour, cons
 float
 filter_button(const MenuKit &kit, LibraryState &state, ImVec2 at, float right)
 {
-	static constexpr const char *OFF_ON[] = { "Off", "On" }, *HIDE_SHOW[] = { "Hide", "Show" };
+	static constexpr const char *OFF_ON[] = { "Off", "On" }, *HIDE_SHOW[] = { "Hide", "Show" },
+	                            *SIZES[] = { "Auto", "Large", "Huge" };
 	static constexpr char LABEL[] = "Filter";
 	const MenuPalette &palette = kit.palette();
 	LibraryFilter &filter = state.filter;
-	const ImVec2 size = kit.button_size(LABEL), cells = kit.segments_size(HIDE_SHOW);
+	const ImVec2 size = kit.button_size(LABEL), cells = kit.segments_size(SIZES);
 	const float line = ImGui::GetTextLineHeight(), row = std::max(line, cells.y), apart = kit.px(8.0f);
 	const float pad = kit.px(12.0f), gap = kit.px(24.0f);
 	const bool systems = state.systems.size() > 1;
@@ -125,19 +134,14 @@ filter_button(const MenuKit &kit, LibraryState &state, ImVec2 at, float right)
 		return filter.systems.empty() || std::find(filter.systems.begin(), filter.systems.end(), system) !=
 		                                 filter.systems.end();
 	};
-	const auto title = [](std::string name) {
-		if (!name.empty())
-			name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
-		return name;
-	};
-	std::vector<std::string> names = { "Owned only", "Variants" };
+	std::vector<std::string> names = { "Owned only", "Variants", "Size" };
 
 	at.x = right - size.x;
 	if (kit.button(LABEL, at, filter != LibraryFilter()))
 		ImGui::OpenPopup("filter");
 	if (systems)
 		for (const std::string &system : state.systems)
-			names.push_back(title(system));
+			names.push_back(system_name(system));
 
 	float widest = 0.0f;
 
@@ -172,11 +176,14 @@ filter_button(const MenuKit &kit, LibraryState &state, ImVec2 at, float right)
 			return changed;
 		};
 		int owned = filter.owned_only ? 1 : 0, variants = filter.variants ? 1 : 0;
+		int tiles = static_cast<int>(filter.size);
 
 		if (choose(names[0], OFF_ON, owned, false))
 			filter.owned_only = owned == 1;
 		if (choose(names[1], HIDE_SHOW, variants, false))
 			filter.variants = variants == 1;
+		if (choose(names[2], SIZES, tiles, false))
+			filter.size = static_cast<size_t>(tiles);
 		for (size_t s = 0; systems && s < state.systems.size(); s++) {
 			const std::string &system = state.systems[s];
 			const auto on = std::count_if(state.systems.begin(), state.systems.end(), shown);
@@ -187,7 +194,7 @@ filter_button(const MenuKit &kit, LibraryState &state, ImVec2 at, float right)
 				MenuKit::small_caps(list, { top.x, y }, palette.dim, "SYSTEMS");
 				y += line + apart;
 			}
-			if (!choose(names[2 + s], HIDE_SHOW, chosen, chosen && on == 1))
+			if (!choose(names[3 + s], HIDE_SHOW, chosen, chosen && on == 1))
 				continue;
 
 			std::vector<std::string> now;
@@ -259,7 +266,7 @@ Menu::build_library(LibraryState &state, BarState &bar_state)
 	ImGui::Begin("Library", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
 	             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav);
 
-	ImDrawList *const list = ImGui::GetWindowDrawList();
+	ImDrawList *list = ImGui::GetWindowDrawList();
 
 	list->AddRectFilled({ 0.0f, below }, room, palette.screen);
 
@@ -329,7 +336,18 @@ Menu::build_library(LibraryState &state, BarState &bar_state)
 		if (lay(more) > lay(columns))
 			columns = more;
 
-	const float tile_w = lay(columns), tile_h = std::floor(tile_w * TILE_H / TILE_W);
+	/* Larger than they all fit: as many on a row as the size says */
+	const auto wide = [&](int c) { return std::floor((grid_w - static_cast<float>(c - 1) * gap) / static_cast<float>(c)); };
+	const int wanted = SIZE_COLUMNS[state.filter.size];
+	float tile_w = lay(columns);
+
+	if (wanted && wide(wanted) > tile_w) {
+		columns = wanted;
+		lay(columns);
+		tile_w = wide(columns);
+	}
+	const float tile_h = std::floor(tile_w * TILE_H / TILE_W);
+	float origin = top;
 
 	/* The top of a row, under the names of the systems that start there or
 	 * above */
@@ -337,11 +355,13 @@ Menu::build_library(LibraryState &state, BarState &bar_state)
 		const auto named =
 			std::count_if(groups.begin(), groups.end(), [r](const Group &g) { return g.first_row <= r; });
 
-		return top + static_cast<float>(r) * (tile_h + gap) + static_cast<float>(named) * head_h;
+		return origin + static_cast<float>(r) * (tile_h + gap) + static_cast<float>(named) * head_h;
 	};
 
 	/* The arrows and the gamepad move the choice, as the tiles lie; Enter
 	 * or its button plays. With a menu of the bar open, they are its own. */
+	const int was = state.selected;
+
 	if (const LibraryState::Nav nav = std::exchange(state.nav, {});
 	    count && !bar_state.open && !ImGui::IsPopupOpen("filter")) {
 		const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, true) ? 1 : 0; };
@@ -361,6 +381,15 @@ Menu::build_library(LibraryState &state, BarState &bar_state)
 			play_chosen(state);
 	}
 
+	/* The tiles and the names over them: the rows that do not fit scroll,
+	 * their bar in the gap at the right; their frames whole at the edges */
+	const float edge = kit.px(2.0f);
+
+	ImGui::SetCursorScreenPos({ 0.0f, top - edge });
+	ImGui::BeginChild("tiles", { margin + grid_w + gap, bottom - top + 2.0f * edge }, ImGuiChildFlags_None,
+	                  ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav);
+	list = ImGui::GetWindowDrawList();
+	origin = top - ImGui::GetScrollY();
 	for (int i = 0; i < count; i++) {
 		const LibraryState::Game &game = state.games[static_cast<size_t>(i)];
 		const auto [tile_row, tile_column] = spots[static_cast<size_t>(i)];
@@ -433,6 +462,18 @@ Menu::build_library(LibraryState &state, BarState &bar_state)
 		list->AddLine({ margin, y + line + kit.px(3.0f) }, { right, y + line + kit.px(3.0f) }, palette.line,
 		              kit.stroke());
 	}
+	/* How tall they are; the game chosen with the keys or the gamepad in
+	 * sight */
+	if (count) {
+		const float seen = bottom - top, at = row_y(spots[static_cast<size_t>(state.selected)].first) - origin;
+
+		ImGui::SetCursorScreenPos({ margin, origin });
+		ImGui::Dummy({ grid_w, row_y(spots.back().first) + tile_h - origin });
+		if (state.selected != was)
+			ImGui::SetScrollY(std::clamp(ImGui::GetScrollY(), std::min(at, at + tile_h - seen), at));
+	}
+	ImGui::EndChild();
+	list = ImGui::GetWindowDrawList();
 
 	/* The sheet of the game chosen: its title, its name in MAME, its
 	 * system, what is known of it; or what it lacks, where it was looked for, the folders
@@ -464,8 +505,9 @@ Menu::build_library(LibraryState &state, BarState &bar_state)
 		const char bios[] = "BIOS folder...";
 		const bool lacks = !game.missing.empty();
 		const bool choose_games = lacks && !state.roms_given && !state.choosing;
-		const bool choose_bios =
-			lacks && !game.gaelco && !state.bios_given && !state.choosing && !state.roms.empty();
+		/* Its files may be in the BIOS folder too: a Hikaru game's, or a shared set's */
+		const bool uses_bios = !game.gaelco || game.lacks_shared;
+		const bool choose_bios = lacks && uses_bios && !state.bios_given && !state.choosing && !state.roms.empty();
 		const float apart = kit.px(6.0f);
 		const float buttons = (choose_games ? kit.button_size(games).y : 0.0f) +
 		                      (choose_bios ? kit.button_size(bios).y : 0.0f) +
@@ -498,7 +540,7 @@ Menu::build_library(LibraryState &state, BarState &bar_state)
 			at += line;
 			at += wrapped(text, { x, at }, width, size, palette.faint,
 			              "Searched in " + shown_path(roms, "") +
-			              (game.gaelco || state.bios.empty() ? std::string() : " and " + shown_path(state.bios, "")));
+			              (!uses_bios || state.bios.empty() ? std::string() : " and " + shown_path(state.bios, "")));
 		}
 		ImGui::SetCursorScreenPos({ x, start });
 		ImGui::Dummy({ width, at - start });

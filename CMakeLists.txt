@@ -16,6 +16,14 @@ include(GNUInstallDirs)
 option(ODIN_NATIVE "Tune for this machine's CPU (-march=native)" ON)
 option(ODIN_LTO "Link-time optimisation (-flto)" ON)
 option(ODIN_GLES "Use OpenGL ES for embedded systems" OFF)
+# Android: OpenGL ES (and Vulkan), the program a library SDL's activity loads
+if(ANDROID)
+	set(ODIN_GLES ON CACHE BOOL "Use OpenGL ES for embedded systems" FORCE)
+	# Bionic's PAGE_SIZE macro would stand for Sh4::PAGE_SIZE
+	add_compile_definitions(__BIONIC_NO_PAGE_SIZE_MACRO)
+	# Pages of 16 KB (Android 15 and later), SDL's library too
+	add_link_options(-Wl,-z,max-page-size=16384)
+endif()
 set(ODIN_OPT_FLAGS "-O3 -fomit-frame-pointer -fno-stack-protector" CACHE STRING
 	"Optimisation flags")
 set(ODIN_PGO "" CACHE STRING "Profile-guided build: generate or use")
@@ -120,7 +128,7 @@ function(odin_library name folder target)
 	message(STATUS "${ARGN}: from 3rdparty/${folder}")
 endfunction()
 
-if(ODIN_GLES AND NOT (UNIX AND NOT APPLE))
+if(ODIN_GLES AND NOT (UNIX AND NOT APPLE) AND NOT ANDROID)
 	message(FATAL_ERROR "ODIN_GLES is for Linux")
 endif()
 find_package(PkgConfig QUIET)
@@ -131,13 +139,20 @@ if(ODIN_LIBRETRO)
 	return()
 endif()
 
-set(SDL_SHARED OFF)
-set(SDL_STATIC ON)
 set(SDL_TEST_LIBRARY OFF)
 set(SDL_TESTS OFF)
 set(SDL_EXAMPLES OFF)
 set(SDL_INSTALL OFF)
-odin_library(sdl SDL SDL3::SDL3-static sdl3)
+if(ANDROID)
+	# libSDL3.so, which SDL's activity loads before libmain.so
+	set(SDL_SHARED ON)
+	set(SDL_STATIC OFF)
+	odin_library(sdl SDL SDL3::SDL3-shared sdl3)
+else()
+	set(SDL_SHARED OFF)
+	set(SDL_STATIC ON)
+	odin_library(sdl SDL SDL3::SDL3-static sdl3)
+endif()
 
 set(JANSSON_BUILD_SHARED_LIBS OFF)
 set(JANSSON_EXAMPLES OFF)
@@ -187,6 +202,8 @@ target_link_libraries(odin_deps INTERFACE odin_jansson odin_vulkan_headers)
 if(APPLE)
 	target_link_libraries(odin_deps INTERFACE odin_glew "-framework OpenGL")
 	set(HOST_WARN_FLAGS -Wno-sign-conversion)
+elseif(ANDROID)
+	target_link_libraries(odin_deps INTERFACE GLESv3 EGL android log)
 elseif(UNIX AND ODIN_GLES)
 	odin_system_only(gles glesv2)
 	odin_system_only(x11 x11)
@@ -201,9 +218,19 @@ endif()
 
 set(ODIN_SOURCES
 	host/app/main.cpp host/app/cpu_check.cpp host/app/options.cpp host/app/atvtrack_play.cpp
+	host/app/gaelco3d_play.cpp host/app/gaelco_play.cpp host/app/ball_kick.cpp
 	machine/boards/atvtrack/atvtrack.cpp machine/boards/atvtrack/atvtrack_state.cpp machine/boards/atvtrack/atvtrack_fpga.cpp
 	machine/chips/pmx1/pmx1.cpp machine/chips/pmx1/pmx1_core.cpp machine/chips/pmx1/pmx1_scene.cpp
 	machine/chips/pmx1/pmx1_host.cpp machine/chips/pmx1/pmx1_ta.cpp
+	machine/boards/gaelco3d/gaelco3d.cpp machine/boards/gaelco3d/gaelco3d_video.cpp
+	host/app/rollext_play.cpp machine/boards/rollext/rollext.cpp machine/boards/rollext/d3plus.cpp
+	machine/cpu/tms320c82/tms320c82.cpp machine/cpu/tms320c82/c82_mp.cpp machine/cpu/tms320c82/c82_mp_ops.cpp
+	machine/cpu/tms320c82/c82_fpu.cpp machine/cpu/tms320c82/c82_tc.cpp machine/cpu/tms320c82/c82_pp.cpp
+	machine/cpu/tms320c82/c82_pp_ops.cpp machine/cpu/tms320c82/c82_pp_block.cpp machine/cpu/tms320c82/c82_pp_host.cpp machine/cpu/tms320c82/c82_pp_host_exec.cpp
+	machine/cpu/tms320c82/c82_pp_host_arm64.cpp
+	machine/cpu/tms320c82/c82_mp_host.cpp machine/cpu/tms320c82/c82_mp_host_exec.cpp machine/cpu/tms320c82/c82_mp_host_arm64.cpp
+	machine/cpu/m68020/m68020.cpp machine/cpu/tms32031/tms32031.cpp machine/cpu/tms32031/tms32031_ops.cpp
+	machine/cpu/adsp2115/adsp2115.cpp machine/cpu/pic16c71x/pic16c71x.cpp
 	host/ui/menu_session.cpp host/ui/menu_session_input.cpp
 	host/ui/menu_session_state.cpp host/app/session.cpp
 	host/app/library.cpp host/video/display.cpp
@@ -212,10 +239,14 @@ set(ODIN_SOURCES
 	host/gfx/vk_common.cpp host/renderer/hikaru/vk/drawing_vk.cpp
 	host/renderer/hikaru/vk/pictures_vk.cpp
 	host/renderer/hikaru/vk/pmx_vk.cpp
+	host/renderer/hikaru/vk/gaelco3d_vk.cpp
+	host/renderer/hikaru/vk/d3plus_vk.cpp
 	host/renderer/hikaru/vk/scene_vk.cpp
 	host/renderer/hikaru/vk/translucent_vk.cpp
 	host/renderer/hikaru/gl/drawing_gl.cpp
 	host/renderer/hikaru/gl/pmx_gl.cpp
+	host/renderer/hikaru/gl/gaelco3d_gl.cpp
+	host/renderer/hikaru/gl/d3plus_gl.cpp
 	host/renderer/hikaru/gl/pictures_gl.cpp
 	host/renderer/hikaru/gl/programs_gl.cpp
 	host/renderer/hikaru/gl/scene_gl.cpp
@@ -326,6 +357,7 @@ file(MAKE_DIRECTORY ${SPIRV_DIR}/glsl)
 set(SPIRV)
 foreach(shader whole_picture.vert blend.frag compose.vert compose.frag present.frag
 		mesh.vert mesh.geom mesh.frag sort.frag image.vert image.frag pmx.vert pmx.geom pmx.frag pmx_sort.frag
+		gaelco3d_draw.vert gaelco3d_draw.frag gaelco3d_show.frag d3plus_draw.vert d3plus_draw.frag
 		whole_window.vert
 		blur.frag show.frag average.frag sides.frag)
 	string(REGEX REPLACE ".*\\." "" stage ${shader})
@@ -436,8 +468,14 @@ set_source_files_properties(src/odin/host/app/rom_files.cpp PROPERTIES
 set_source_files_properties(src/odin/host/gfx/host_graphics_vk.cpp PROPERTIES
 	COMPILE_DEFINITIONS "${VULKAN_FLAGS}")
 
-add_executable(odin ${ODIN_SOURCES}
-	$<TARGET_OBJECTS:odin_imgui> $<TARGET_OBJECTS:odin_archive> $<TARGET_OBJECTS:odin_embedded>)
+if(ANDROID)
+	add_library(odin SHARED ${ODIN_SOURCES}
+		$<TARGET_OBJECTS:odin_imgui> $<TARGET_OBJECTS:odin_archive> $<TARGET_OBJECTS:odin_embedded>)
+	set_target_properties(odin PROPERTIES OUTPUT_NAME main)
+else()
+	add_executable(odin ${ODIN_SOURCES}
+		$<TARGET_OBJECTS:odin_imgui> $<TARGET_OBJECTS:odin_archive> $<TARGET_OBJECTS:odin_embedded>)
+endif()
 set_target_properties(odin PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
 	RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 target_include_directories(odin PRIVATE src)
@@ -472,8 +510,12 @@ if(WIN32)
 endif()
 target_link_libraries(odin PRIVATE odin_deps odin_sdl)
 
-# Data in build/share/odin, laid out as installed
+# Data in build/share/odin, laid out as installed; on Android among the
+# assets of the APK (ODIN_ASSETS, from dist/android)
 set(DATA ${CMAKE_BINARY_DIR}/share/odin)
+if(ANDROID)
+	set(DATA ${ODIN_ASSETS}/odin)
+endif()
 file(GLOB DATA_FILES CONFIGURE_DEPENDS RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/shaders/*.txt)
 file(GLOB_RECURSE FILTER_FILES CONFIGURE_DEPENDS RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/filters/*)
 list(APPEND DATA_FILES odin-games.json ${FILTER_FILES})
@@ -500,6 +542,7 @@ foreach(glsl ${FILTER_GLSL})
 	list(APPEND FILTER_SPIRV ${DATA}/${rel}.vert.spv ${DATA}/${rel}.frag.spv)
 endforeach()
 add_custom_target(spirv ALL DEPENDS ${FILTER_SPIRV})
+add_dependencies(odin spirv)
 
 install(TARGETS odin RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY ${DATA} DESTINATION ${CMAKE_INSTALL_DATADIR})

@@ -126,11 +126,12 @@ struct HostState {
 /* Where a control is now, for the drawing of the cabinet: worked or not;
  * an analog one from -1 (left or up) to 1 (right or down), a pedal from 0
  * to 1, as its inputs hold it now (a key at the end of the way); a lever at
- * its position. */
+ * its position, and the ways its inputs hold now (down, up). */
 struct ControlNow {
 	bool on = false;
 	float value = 0.0f;
 	size_t position = 0;
+	bool down = false, up = false;
 };
 
 /* The control panel of a cabinet: from what the host holds, the switches
@@ -239,6 +240,7 @@ public:
 
 	/* Whether an input is held now, for a player */
 	bool held(const HostState &host, const HostInput &input, unsigned player) const;
+	void shift(const HostState &host, size_t control);
 
 private:
 	/* The channel an axis of the joystick of the player, or a part of its
@@ -260,6 +262,8 @@ private:
 	std::vector<std::vector<uint16_t>> m_kept;	/* where each of them was last kept */
 	std::vector<std::vector<uint8_t>> m_presence;	/* NEVER, THERE or GONE at the last update */
 	std::vector<std::array<bool, 2>> m_levers_were;	/* GEAR_DOWN, GEAR_UP at the last update */
+	std::vector<uint32_t> m_gears_were;		/* the gears keys and gamepads held at the last update */
+	std::vector<bool> m_gear_held;			/* a joystick held the lever in a gear then */
 	std::array<bool, 2> m_coins_were;
 	std::array<bool, 2> m_coins;			/* gone in, not read yet */
 	/* The mouse of each player: it worked all its channels at the last

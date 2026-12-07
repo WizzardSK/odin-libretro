@@ -95,7 +95,8 @@ const Default DEFAULTS[] = {
 
 /* The keys that move an analog control: left or up, right or down, for
  * player 1 then player 2; those of the directions of the player, the
- * second stick of player 1 on those of player 2. The gas on Up and the
+ * second stick of player 1 on those of player 2, that of player 2 (the
+ * ball of the football games) on I, K, J and L. The gas on Up and the
  * brake on Down, as xemu's Chihiro has them. */
 struct KeysToward {
 	Role role;
@@ -108,8 +109,8 @@ const KeysToward KEYS_TOWARD[] = {
 	{ Role::BRAKE, { { nullptr, "Down" }, { nullptr, "F" } } },
 	{ Role::STICK_X, { { "Left", "Right" }, { "D", "G" } } },
 	{ Role::STICK_Y, { { "Up", "Down" }, { "R", "F" } } },
-	{ Role::STICK2_X, { { "D", "G" }, { nullptr, nullptr } } },
-	{ Role::STICK2_Y, { { "R", "F" }, { nullptr, nullptr } } },
+	{ Role::STICK2_X, { { "D", "G" }, { "J", "L" } } },
+	{ Role::STICK2_Y, { { "R", "F" }, { "I", "K" } } },
 	{ Role::GUN_X, { { "Left", "Right" }, { "D", "G" } } },
 	{ Role::GUN_Y, { { "Up", "Down" }, { "R", "F" } } },
 };
@@ -253,6 +254,17 @@ half_of(const GameControl &control, bool positive)
 	if (control.type == GameControl::Type::POSITIONS)
 		return positive ? "_up" : "_down";
 	return GameControl::half(control.low, positive);
+}
+
+/* The key of a gear of an H shifter: "gear_n", "gear_1"... */
+std::string
+gear_key(const GameControl &control, size_t position)
+{
+	std::string key = control.id + "_" + control.positions[position].name;
+
+	std::transform(key.begin(), key.end(), key.begin(),
+	               [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+	return key;
 }
 
 /* The value of a line of [controls.<game>]: none for the defaults */
@@ -578,6 +590,8 @@ Bindings::with_kinds(const std::vector<HostInput> &inputs, const std::vector<Hos
 Bindings::Bindings(const std::vector<GameControl> &panel, const Settings &settings, const std::string &game)
 	: m_panel(panel), m_controls(panel.size())
 {
+	for (size_t c = 0; c < panel.size(); c++)
+		m_controls[c].resize(3 + (panel[c].shifter ? panel[c].positions.size() : 0));
 	set_defaults(settings, game);
 	read_settings(settings, game);
 }
@@ -654,6 +668,9 @@ Bindings::read_settings(const Settings &settings, const std::string &game)
 					if (key == control.id + half)
 						target = &m_controls[c][1 + positive];
 				}
+			for (size_t p = 0; control.shifter && p < control.positions.size(); p++)
+				if (key == gear_key(control, p))
+					target = &m_controls[c][3 + p];
 			if (target || lever || key != control.id)
 				continue;
 			target = &m_controls[c][0];
@@ -714,7 +731,9 @@ Bindings::line(size_t control, unsigned part, const std::vector<HostInput> &inpu
 
 	std::string key = c.id;
 
-	if (part)
+	if (part >= 3)
+		key = gear_key(c, part - 3);
+	else if (part)
 		key += half_of(c, part == 2);
 	return { key, value_of(inputs, m_defaults[control][part]) };
 }
@@ -733,7 +752,7 @@ Bindings::standard_lines() const
 		if (control.role == Role::GUN_OFFSCREEN)
 			continue;
 
-		for (unsigned part = first; part <= (whole ? 0u : 2u); part++) {
+		for (unsigned part = first; part < (whole ? 1u : parts(c)); part++) {
 			std::vector<HostInput> inputs = m_defaults[c][part];
 
 			/* A pedal: what presses it on the line of its axes */

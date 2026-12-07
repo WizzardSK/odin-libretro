@@ -70,6 +70,21 @@ struct Light {
 	Light operator|(Light other) const { return { worked || other.worked, chosen || other.chosen }; }
 };
 
+/* Red, green and blue of `a` moved towards those of `b` by that share; the
+ * alpha of `a` */
+ImU32
+mix(ImU32 a, ImU32 b, float share)
+{
+	ImU32 out = a & IM_COL32_A_MASK;
+
+	for (const int shift : { IM_COL32_R_SHIFT, IM_COL32_G_SHIFT, IM_COL32_B_SHIFT }) {
+		const float from = static_cast<float>((a >> shift) & 0xFF), to = static_cast<float>((b >> shift) & 0xFF);
+
+		out |= static_cast<ImU32>(std::lround(from + (to - from) * share)) << shift;
+	}
+	return out;
+}
+
 /* An affine map of the plane: x' = a x + c y + e, y' = b x + d y + f */
 struct Map {
 	float a = 1.0f, b = 0.0f, c = 0.0f, d = 1.0f, e = 0.0f, f = 0.0f;
@@ -127,12 +142,16 @@ public:
 	}
 	/* What follows is of a control that lights so (none: it does not) */
 	void light(Light how = {}) { m_light = how; }
+	/* The fills that follow mixed with a colour of the real cabinet by
+	 * that share (none: the palette's alone) */
+	void tint(ImU32 colour = 0, float share = 0.0f) { m_tint = colour, m_tint_share = share; }
 
 	void shape(std::vector<ImVec2> points, bool closed, Ink ink, float width = 0.0f, float alpha = 1.0f);
 	void circle(float x, float y, float r, Ink ink, float alpha = 1.0f) { ellipse(x, y, r, r, ink, alpha); }
 	void ellipse(float x, float y, float rx, float ry, Ink ink, float alpha = 1.0f);
 	void rect(float x, float y, float w, float h, float r, Ink ink, float alpha = 1.0f);
 	void ring(float x, float y, float outer, float inner);
+	void band(std::span<const ImVec2> line, float half, Ink ink);
 	void line(float x1, float y1, float x2, float y2, Ink ink, float width = 0.0f);
 	void arc(float x, float y, float r, float from, float to, Ink ink, float width, float alpha = 1.0f);
 	void curve(ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, Ink ink, float width);
@@ -153,6 +172,8 @@ private:
 	ImDrawList *m_list;
 	bool m_measuring = true;
 	Light m_light;
+	ImU32 m_tint = 0;
+	float m_tint_share = 0.0f;
 	ImVec2 m_lo = { 1e9f, 1e9f }, m_hi = { -1e9f, -1e9f };
 	ImVec2 m_origin = {};
 	float m_scale = 1.0f;
@@ -206,6 +227,8 @@ Pen::shape(std::vector<ImVec2> points, bool closed, Ink ink, float width, float 
 	if (closed && points.size() > 2 && (ink == Ink::BODY || ink == Ink::PART || ink == Ink::LIT)) {
 		ImU32 fill = ink == Ink::BODY ? palette.body : ink == Ink::PART ? palette.part : palette.accent;
 
+		if (m_tint_share > 0.0f && ink != Ink::LIT)
+			fill = mix(fill, m_tint, m_tint_share);
 		if (alpha < 1.0f)
 			fill = MenuKit::alpha(fill, alpha);
 		m_list->AddConcavePolyFilled(points.data(), static_cast<int>(points.size()), fill);
@@ -268,6 +291,37 @@ Pen::ring(float x, float y, float outer, float inner)
 	}
 	stroke(out, true, Ink::BODY, 0.0f);
 	stroke(in, true, Ink::BODY, 0.0f);
+}
+
+/* A tube along a line of points, `half` on each side of it, filled piece
+ * by piece (bent, its outline is no shape the fill of a polygon takes
+ * well), then outlined */
+void
+Pen::band(std::span<const ImVec2> line, float half, Ink ink)
+{
+	std::vector<ImVec2> left, right;
+
+	for (size_t k = 0; k < line.size(); k++) {
+		const ImVec2 a = line[k == 0 ? 0 : k - 1], b = line[k + 1 < line.size() ? k + 1 : k];
+		const float dx = b.x - a.x, dy = b.y - a.y, len = std::max(std::hypot(dx, dy), 1e-3f);
+
+		left.push_back(at({ line[k].x - dy / len * half, line[k].y + dx / len * half }));
+		right.push_back(at({ line[k].x + dy / len * half, line[k].y - dx / len * half }));
+	}
+	if (m_measuring || line.size() < 2)
+		return;
+
+	const MenuPalette &palette = m_kit.palette();
+	ImU32 fill = ink == Ink::LIT ? palette.accent : ink == Ink::BODY ? palette.body : palette.part;
+
+	if (m_tint_share > 0.0f && ink != Ink::LIT)
+		fill = mix(fill, m_tint, m_tint_share);
+	for (size_t k = 0; k + 1 < left.size(); k++)
+		m_list->AddQuadFilled(left[k], left[k + 1], right[k + 1], right[k], fill);
+	if (ink == Ink::LIT)
+		return;
+	left.insert(left.end(), right.rbegin(), right.rend());
+	stroke(left, true, ink, 0.0f);
 }
 
 void
@@ -418,6 +472,7 @@ public:
 		return c && c->on;
 	}
 	Light light(const char *id) const { return { on(id), !m_now.chosen.empty() && m_now.chosen == id }; }
+	std::string_view cabinet() const { return m_now.cabinet; }
 	float value(const char *id) const
 	{
 		const ControlNow *const c = find(id);
@@ -436,6 +491,13 @@ public:
 		const ControlNow *const c = find(id);
 
 		return c ? c->position : 0;
+	}
+	/* A lever's way its inputs hold now (up, or down) */
+	bool held(const char *id, bool up) const
+	{
+		const ControlNow *const c = find(id);
+
+		return c && (up ? c->up : c->down);
 	}
 
 private:
@@ -477,6 +539,30 @@ push_button(Pen &pen, const Controls &c, const char *id, float x, float y, float
 		pen.text(x, y + r + 20.0f, label, Align::CENTRE);
 	else
 		pen.text(x, y - r - 12.0f, label, Align::CENTRE);
+	pen.light();
+}
+
+/* A small rectangular lit button (Speed Up's START and VIEW, SU p. 16), its
+ * label beside it as for push_button */
+void
+lit_key(Pen &pen, const Controls &c, const char *id, float x, float y, const char *label, char side)
+{
+	if (!c.has(id))
+		return;
+
+	const bool on = c.on(id);
+	const float w = 32.0f, h = 20.0f;
+
+	pen.light(c.light(id));
+	pen.rect(x - w / 2.0f - 5.0f, y - h / 2.0f - 5.0f, w + 10.0f, h + 10.0f, 6.0f, Ink::DETAIL);
+	pen.push();
+	pen.sink(on, x, y);
+	pen.rect(x - w / 2.0f, y - h / 2.0f, w, h, 4.0f, on ? Ink::LIT : Ink::PART);
+	pen.pop();
+	if (side == 'b')
+		pen.text(x, y + h / 2.0f + 22.0f, label, Align::CENTRE);
+	else
+		pen.text(x, y - h / 2.0f - 13.0f, label, Align::CENTRE);
 	pen.light();
 }
 
@@ -1056,6 +1142,88 @@ smashing_drive(Pen &pen, const Controls &c)
 	pen.light();
 }
 
+/* Speed Up, face on (SU p. 16, 18, 22): the oval dashboard with, from the
+ * left, the two lit buttons stacked (START on top: INFERRED, the drawing does
+ * not say), a speaker grille, the wheel, a second grille and the shift lever
+ * at the right end, its two positions named 1 and 2 as on the test screen;
+ * under it, the wide brake pedal on the left and the gas pedal */
+void
+speed_up(Pen &pen, const Controls &c)
+{
+	const float cx = 300, cy = 236, R = 100, r = 82;
+
+	pen.rect(20, cy - 104, 560, 208, 104, Ink::BODY);
+	for (const float gx : { 158.0f, 442.0f }) {
+		pen.circle(gx, cy, 34, Ink::PART);
+		for (float d = -22.0f; d <= 22.0f; d += 11.0f) {
+			const float h = std::sqrt(26.0f * 26.0f - d * d);
+
+			pen.line(gx + d, cy - h, gx + d, cy + h, Ink::DETAIL);
+			pen.line(gx - h, cy + d, gx + h, cy + d, Ink::DETAIL);
+		}
+	}
+	lit_key(pen, c, "start", 76, cy - 36, "START", 't');
+	lit_key(pen, c, "view", 76, cy + 36, "VIEW", 'b');
+	pen.light(c.light("wheel"));
+	pen.push();
+	pen.turn(c.value("wheel") * 135.0f, cx, cy);
+	pen.ring(cx, cy, R, r);
+	pen.line(cx, cy - R + 3, cx, cy - r - 3, Ink::INK, 4.0f);
+	pen.shape({ { cx - r, cy - 9 }, { cx - 28, cy - 13 }, { cx - 28, cy + 11 }, { cx - r, cy + 9 } }, true, Ink::PART);
+	pen.shape({ { cx + r, cy - 9 }, { cx + 28, cy - 13 }, { cx + 28, cy + 11 }, { cx + r, cy + 9 } }, true, Ink::PART);
+	pen.shape({ { cx - 11, cy + 27 }, { cx + 11, cy + 27 }, { cx + 7, cy + r }, { cx - 7, cy + r } }, true, Ink::PART);
+	pen.circle(cx, cy, 31, Ink::PART);
+	pen.pop();
+	pen.light();
+
+	/* The lever at its position; held one way, at the end of that way, as the
+	 * game puts it (the game, paused under the menu, moves no lever there) */
+	const size_t at = c.held("gear", true) ? 1 : c.held("gear", false) ? 0 : c.position("gear");
+	const float sx = 524, ky = at > 0 ? 34.0f : -34.0f;
+
+	pen.light(c.light("gear"));
+	pen.rect(sx - 13, cy - 52, 26, 104, 13, Ink::DETAIL);
+	pen.text(sx + 26, cy - 30, "1", Align::LEFT);
+	pen.text(sx + 26, cy + 44, "2", Align::LEFT);
+	pen.circle(sx, cy + ky, 15, Ink::PART);
+	if (c.on("gear"))
+		pen.circle(sx, cy + ky, 14, Ink::LIT);
+	pen.text(sx, cy - 64, "GEAR", Align::CENTRE);
+	pen.light(c.light("brake_pedal"));
+	pedal(pen, 226, 440, 70, 74, c.on("brake_pedal") ? 1.0f : 0.0f, "BRAKE");
+	pen.light(c.light("gas_pedal"));
+	pedal(pen, 340, 426, 48, 88, c.value("gas_pedal"), "GAS");
+	pen.light();
+}
+
+/* Surf Planet's upright, face on (SP p. 6-7, 24; SP-REG p. 3, 9): the two
+ * speakers at the top, the screen, and on the panel under it the lit START
+ * on the left and, in the middle, the single-axis analog joystick, a lever
+ * with a grip that swings left and right; no surfboard */
+void
+surf_planet(Pen &pen, const Controls &c)
+{
+	const float cx = 300, py = 318;
+
+	for (const float sx : { 236.0f, 364.0f }) {
+		pen.circle(sx, 52, 30, Ink::PART);
+		pen.circle(sx, 52, 18, Ink::DETAIL);
+	}
+	pen.rect(186, 96, 228, 168, 12, Ink::BODY);
+	pen.rect(204, 110, 192, 140, 8, Ink::DETAIL);
+	pen.rect(150, py - 26, 300, 52, 10, Ink::BODY);
+	push_button(pen, c, "start", 194, py, 10, "START", 'r');
+	pen.light(c.light("joystick"));
+	pen.circle(cx, py, 13, Ink::DETAIL);
+	pen.push();
+	pen.turn(c.value("joystick") * 25.0f, cx, py);
+	pen.line(cx, py, cx, py - 64, Ink::THICK, 8.0f);
+	pen.rect(cx - 13, py - 112, 26, 54, 12, Ink::PART);
+	pen.pop();
+	pen.text(cx, py + 56, "JOYSTICK", Align::CENTRE);
+	pen.light();
+}
+
 /* A football: a pentagon in the middle, its seams to the edge */
 void
 ball_pattern(Pen &pen, float x, float y, float r)
@@ -1072,6 +1240,50 @@ ball_pattern(Pen &pen, float x, float y, float r)
 	pen.shape(std::move(pentagon), true, Ink::DETAIL);
 }
 
+/* The 8-way stick of a player ("1p_", "2p_") in its gate of four switches */
+void
+gate_stick(Pen &pen, const Controls &c, const std::string &player, float jx, float jy)
+{
+	const auto id = [&](const char *what) { return player + what; };
+	const auto on = [&](const char *what) { return c.on(id(what).c_str()) ? 1.0f : 0.0f; };
+	const auto light = [&](const char *what) { return c.light(id(what).c_str()); };
+	const float dx = (on("right") - on("left")) * 14.0f, dy = (on("down") - on("up")) * 14.0f;
+
+	pen.light(light("up") | light("down") | light("left") | light("right"));
+	pen.circle(jx, jy, 32, Ink::DETAIL);
+	for (const auto &[gx, gy] : { std::pair{ 0.0f, -1.0f }, std::pair{ 0.0f, 1.0f }, std::pair{ -1.0f, 0.0f },
+	                              std::pair{ 1.0f, 0.0f } })
+		pen.line(jx + gx * 8, jy + gy * 8, jx + gx * 26, jy + gy * 26, Ink::DETAIL);
+	pen.line(jx, jy, jx + dx, jy + dy, Ink::THICK, 3.0f);
+	pen.circle(jx + dx, jy + dy, 17, Ink::PART);
+	pen.circle(jx + dx, jy + dy, 8, Ink::DETAIL);
+	pen.light();
+}
+
+/* The ball of a player at (cx, by), held from `from` above it: forward is
+ * away from the player */
+void
+kicked_ball(Pen &pen, const Controls &c, const std::string &player, float cx, float by, float from)
+{
+	const std::string x = player + "kick_x", y = player + "kick_y";
+	const float side = c.value(x.c_str()), forward = std::fabs(c.value(y.c_str()));
+	const bool kicked = std::fabs(side) > 0.1f || forward > 0.1f;
+
+	pen.light(c.light(x.c_str()) | c.light(y.c_str()));
+	pen.line(cx, by - from, cx, by - 38, Ink::DETAIL);
+	pen.push();
+	pen.turn(-side * 18.0f, cx, by - 62);
+	pen.move(0.0f, -forward * 22.0f);
+	pen.line(cx, by - 62, cx, by - 36, Ink::THICK, 6.0f);
+	pen.circle(cx, by, 34, Ink::PART);
+	if (kicked)
+		pen.circle(cx, by, 33, Ink::LIT, 0.85f);
+	ball_pattern(pen, cx, by, 34);
+	pen.pop();
+	pen.text(cx + 48, by + 6, "BALL", Align::LEFT);
+	pen.light();
+}
+
 /* Gaelco Football from above (GF-EN p. 7, 14, 22, 32, 52-54): two
  * stations under the screen, 1P on the left; on each, the stick, then A,
  * B and C from left to right, A by the stick (the game's own "How to play"
@@ -1086,51 +1298,603 @@ football(Pen &pen, const Controls &c)
 	for (const auto &[p, cx] : { std::pair{ 1u, 162.0f }, std::pair{ 2u, 438.0f } }) {
 		const std::string player = std::to_string(p) + "p_";
 		const auto id = [&](const char *what) { return player + what; };
-		const auto on = [&](const char *what) { return c.on(id(what).c_str()) ? 1.0f : 0.0f; };
-		const auto light = [&](const char *what) { return c.light(id(what).c_str()); };
 		const float cy = 236;
 
 		pen.rect(cx - 100, cy - 88, 200, 176, 40, Ink::BODY);
 		pen.rect(cx - 88, cy - 76, 176, 152, 32, Ink::DETAIL);
 		pen.text(cx, cy - 104, p == 1 ? "1P" : "2P", Align::CENTRE, BIG);
-
-		/* The stick in its gate of four switches */
-		const float jx = cx - 44, jy = cy + 18;
-		const float dx = (on("right") - on("left")) * 14.0f, dy = (on("down") - on("up")) * 14.0f;
-
-		pen.light(light("up") | light("down") | light("left") | light("right"));
-		pen.circle(jx, jy, 32, Ink::DETAIL);
-		for (const auto &[gx, gy] : { std::pair{ 0.0f, -1.0f }, std::pair{ 0.0f, 1.0f }, std::pair{ -1.0f, 0.0f },
-		                              std::pair{ 1.0f, 0.0f } })
-			pen.line(jx + gx * 8, jy + gy * 8, jx + gx * 26, jy + gy * 26, Ink::DETAIL);
-		pen.line(jx, jy, jx + dx, jy + dy, Ink::THICK, 3.0f);
-		pen.circle(jx + dx, jy + dy, 17, Ink::PART);
-		pen.circle(jx + dx, jy + dy, 8, Ink::DETAIL);
-		pen.light();
+		gate_stick(pen, c, player, cx - 44, cy + 18);
 		push_button(pen, c, id("button1").c_str(), cx + 10, cy + 30, 10, "A", 't');
 		push_button(pen, c, id("button2").c_str(), cx + 42, cy + 8, 10, "B", 't');
 		push_button(pen, c, id("button3").c_str(), cx + 74, cy - 14, 10, "C", 't');
 		push_button(pen, c, id("start").c_str(), cx - 50, cy - 50, 10, "START", 'r');
+		kicked_ball(pen, c, player, cx, cy + 152, 62);
+	}
+}
 
-		/* The ball on its arm: forward is away from the player */
-		const float side = c.value(id("kick_x").c_str()), forward = std::fabs(c.value(id("kick_y").c_str()));
-		const bool kicked = std::fabs(side) > 0.1f || forward > 0.1f;
-		const float by = cy + 152;
+/* An octagon of half-width `s`, its corners cut like a regular octagon's */
+std::vector<ImVec2>
+octagon(float cx, float cy, float s)
+{
+	const float k = s * 0.414f;
 
-		pen.light(light("kick_x") | light("kick_y"));
-		pen.line(cx, by - 62, cx, by - 38, Ink::DETAIL);
+	return { { cx - s + k, cy - s }, { cx + s - k, cy - s }, { cx + s, cy - s + k }, { cx + s, cy + s - k },
+		 { cx + s - k, cy + s }, { cx - s + k, cy + s }, { cx - s, cy + s - k }, { cx - s, cy - s + k } };
+}
+
+/* Football Power from above (FP p. 28, 42-43): the monitor cabinet and its
+ * round bezel, then on the platform two octagonal consoles on the hand rail,
+ * 1P (orange) on the left and 2P (yellow) on the right, the coin tower
+ * between them. On each console, START on the left, the 8-way stick in
+ * front, DRIBBLING (blue) and DEFENSE (red) side by side on the right (the
+ * exploded view of p. 43, read by eye: INFERRED); the ball on its spring in
+ * front, kicked by the foot */
+void
+football_power(Pen &pen, const Controls &c)
+{
+	pen.rect(176, 20, 248, 66, 30, Ink::BODY);
+	pen.rect(208, 31, 184, 44, 18, Ink::DETAIL);
+	pen.line(150, 102, 450, 102, Ink::THICK, 5.0f);
+	pen.rect(278, 144, 44, 104, 6, Ink::BODY);
+	pen.rect(289, 160, 22, 30, 3, Ink::DETAIL);
+	for (const auto &[p, cx] : { std::pair{ 1u, 150.0f }, std::pair{ 2u, 450.0f } }) {
+		const std::string player = std::to_string(p) + "p_";
+		const auto id = [&](const char *what) { return player + what; };
+		const float cy = 236;
+
+		pen.shape(octagon(cx, cy, 96), true, Ink::BODY);
+		pen.shape(octagon(cx, cy, 84), true, Ink::DETAIL);
+		pen.text(cx, cy - 110, p == 1 ? "1P" : "2P", Align::CENTRE, BIG);
+		push_button(pen, c, id("start").c_str(), cx - 54, cy - 28, 10, "START", 't');
+		gate_stick(pen, c, player, cx - 6, cy + 34);
+		push_button(pen, c, id("button1").c_str(), cx + 4, cy - 30, 10, "DRIBBLING", 't');
+		push_button(pen, c, id("button2").c_str(), cx + 50, cy - 30, 10, "DEFENSE", 'b');
+		kicked_ball(pen, c, player, cx, cy + 160, 64);
+	}
+}
+
+/* Radikal Bikers, Gaelco's upright (RB p. 13, 15, 28-32, 35, 52): the
+ * handlebar turning on its column, the hand brake lever in front of the left
+ * grip and the twist accelerator on the right (both switches); the bar
+ * tilted back closes HANDLE UP (its rear microswitch); START on the left
+ * plate and VIEW CHANGE on the right one, fixed beside the column. Atari's
+ * cabinet has VIEW on the left (RB-FSB p. 2, RB-ATA p. 21) */
+void
+radikal_bikers(Pen &pen, const Controls &c)
+{
+	const float cx = 290, base = 196;
+	const float cy = base + (c.on("handle_up") ? 14.0f : 0.0f);
+	const bool atari = c.cabinet() == "atari";
+	const float view = atari ? -102.0f : 102.0f;
+
+	/* The plates first: the handlebar turns over them */
+	pen.rect(cx - 150, base + 52, 96, 44, 8, Ink::BODY);
+	pen.rect(cx + 54, base + 52, 96, 44, 8, Ink::BODY);
+	push_button(pen, c, "start", cx - view, base + 74, 9.0f, "START", 't');
+	push_button(pen, c, "view", cx + view, base + 74, 9.0f, "VIEW CHANGE", 't');
+	pen.arc(cx, base, 118, -PI * 118.0f / 180.0f, -PI * 62.0f / 180.0f, Ink::DETAIL, 0.0f);
+	pen.light(c.light("handlebar"));
+	pen.text(cx, base - 142, "HANDLE", Align::CENTRE);
+	pen.push();
+	pen.turn(c.value("handlebar") * 20.0f, cx, cy);
+	std::vector<ImVec2> bar = { { cx - 172, cy + 16 } };
+
+	add_curve(bar, bar[0], { cx - 115, cy - 1 }, { cx - 58, cy - 7 }, { cx, cy - 7 });
+	add_curve(bar, bar.back(), { cx + 66, cy - 7 }, { cx + 133, cy - 1 }, { cx + 200, cy + 16 });
+	tube(pen, bar, 6.5f, Ink::PART);
+	pen.rect(cx - 26, cy - 16, 52, 30, 6, Ink::PART);
+	pen.line(cx, cy - 106, cx, cy - 128, Ink::INK, 4.0f);
+	pen.light();
+
+	grip(pen, cx - 232, cy + 1, 64, 30);
+	pen.rect(cx - 168, cy + 2, 16, 28, 4, Ink::PART);
+	brake_lever(pen, c, "brake", cx - 160, cy, -102);
+	pen.light(c.light("brake"));
+	pen.text(cx - 232, cy - 38, "BRAKE", Align::LEFT);
+	pen.light(c.light("accelerator"));
+	grip(pen, cx + 200, cy + 1, 64, 30);
+	if (c.on("accelerator"))
+		pen.rect(cx + 201, cy + 2, 62, 28, 12, Ink::LIT, 0.9f);
+	pen.text(cx + 264, cy - 38, "ACCELERATOR", Align::RIGHT);
+	pen.light();
+	pen.pop();
+	pen.light(c.light("handle_up"));
+	pen.text(cx, base + 186, "HANDLE UP", Align::CENTRE);
+	/* As each manual puts it: RB p. 35, RB-ATA p. 21 (1-18) */
+	if (c.on("handle_up"))
+		pen.text(cx, base + 210, atari ? "PUSHED DOWN" : "TILTED BACK", Align::CENTRE);
+	pen.light();
+}
+
+/* A polygon of those corners, each rounded by r */
+std::vector<ImVec2>
+rounded(std::span<const ImVec2> corners, float r)
+{
+	std::vector<ImVec2> points;
+	const size_t n = corners.size();
+
+	for (size_t k = 0; k < n; k++) {
+		const ImVec2 p = corners[k];
+		const auto towards = [&](ImVec2 q) {
+			const float t = std::min(r / std::max(std::hypot(q.x - p.x, q.y - p.y), 1e-3f), 0.5f);
+
+			return ImVec2{ p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t };
+		};
+		const ImVec2 from = towards(corners[(k + n - 1) % n]), to = towards(corners[(k + 1) % n]);
+
+		points.push_back(from);
+		add_curve(points, from, { (from.x + 2 * p.x) / 3, (from.y + 2 * p.y) / 3 },
+		          { (to.x + 2 * p.x) / 3, (to.y + 2 * p.y) / 3 }, to, 6);
+	}
+	return points;
+}
+
+/* The colours of the photos of real Rolling Extreme cabinets, and how much
+ * of them the palette's fills take */
+constexpr ImU32 GREEN = IM_COL32(0x2E, 0xB4, 0x3C, 0xFF), BLUE = IM_COL32(0x24, 0x44, 0xB8, 0xFF);
+constexpr ImU32 BLACK = IM_COL32(0x06, 0x06, 0x08, 0xFF), GREY = IM_COL32(0xBC, 0xC0, 0xC6, 0xFF);
+constexpr ImU32 RED = IM_COL32(0xC8, 0x2C, 0x2C, 0xFF);
+constexpr float MUCH = 0.55f;
+
+/* Where a point is turned about another by those degrees */
+ImVec2
+about(ImVec2 p, ImVec2 o, float degrees)
+{
+	const float r = degrees * PI / 180.0f, cs = std::cos(r), sn = std::sin(r);
+
+	return { o.x + cs * (p.x - o.x) - sn * (p.y - o.y), o.y + sn * (p.x - o.x) + cs * (p.y - o.y) };
+}
+
+/* Rolling Extreme's upright, face on as the player stands at it, in
+ * millimetres: the proportions of the photos of real ones at recreativas
+ * m5063 and m10521 (the 28" screen 405 mm high), the desk and the handlebar
+ * at m12544 and m13971, the parts of UR p. 22, 27-29. The blue sides, the
+ * green hood with the attraction panel and the two black openings of the
+ * speakers beside it, the screen in its bevelled frame; the printed blue
+ * desk as seen from above, the
+ * green oval the handlebar comes out of, START at its front left and VIEW
+ * CHANGE at its front right; the grey U of the handlebar with its logo
+ * disk, tilting on its shaft under the desk, so that its stem moves along
+ * the slot of the oval, 20 degrees each way (HEURISTIC: no manual gives its
+ * travel nor where the shaft is); on each blue grip the green
+ * SMASH button at the top and the red trigger (UR p. 22), the brake of that
+ * side, which is in front of the grip (drawn beside it). The names stand
+ * beside the cabinet, a line from each to its control. */
+void
+rolling_extreme_upright(Pen &pen, const Controls &c)
+{
+	/* Units in a millimetre; the back edge of the desk; the shaft the
+	 * handlebar tilts on, under the slot; the grips */
+	constexpr float MM = 0.31f, DESK = 1031.0f, PY = 1388.0f, GX = 105.0f;
+	const float turn = c.value("handlebar") * 20.0f;
+
+	pen.push();
+	pen.scale(MM, MM, 0, 0);
+
+	/* The sides, the hood */
+	pen.tint(BLUE, MUCH);
+	pen.rect(-386, 34, 40, DESK, 14, Ink::BODY);
+	pen.rect(346, 34, 40, DESK, 14, Ink::BODY);
+	std::vector<ImVec2> hood = { { -360, DESK + 40 } };
+
+	add_curve(hood, hood.back(), { -368, 700 }, { -372, 300 }, { -366, 60 });
+	add_curve(hood, hood.back(), { -364, 20 }, { -344, 4 }, { -306, 2 });
+	add_curve(hood, hood.back(), { -120, -6 }, { 120, -6 }, { 306, 2 });
+	add_curve(hood, hood.back(), { 344, 4 }, { 364, 20 }, { 366, 60 });
+	add_curve(hood, hood.back(), { 372, 300 }, { 368, 700 }, { 360, DESK + 40 });
+	pen.tint(GREEN, MUCH);
+	pen.shape(hood, true, Ink::BODY);
+	pen.tint();
+	const ImVec2 bevel[] = { { -304, 514 }, { 304, 514 }, { 286, 990 }, { -286, 990 } };
+
+	pen.shape(rounded(bevel, 46), true, Ink::DETAIL);
+
+	/* The attraction panel, the hood coming down into it in the middle,
+	 * its logo; the speakers beside it */
+	const ImVec2 panel[] = { { -256, 74 }, { -64, 74 }, { 0, 100 }, { 64, 74 }, { 256, 74 }, { 190, 454 },
+	                         { -190, 454 } };
+
+	pen.tint(BLUE, MUCH);
+	pen.shape(rounded(panel, 40), true, Ink::PART);
+	pen.tint();
+	pen.rect(-178, 116, 330, 140, 30, Ink::DETAIL);
+	pen.text(-13, 222, "ROLLing", Align::CENTRE, BIG, true);
+	pen.circle(200, 150, 32, Ink::DETAIL);
+	pen.text(200, 163, "e", Align::CENTRE);
+	pen.text(10, 340, "eX.tre.me", Align::CENTRE);
+	pen.text(10, 400, "(street luge)", Align::CENTRE, 14.0f);
+	for (const float s : { -1.0f, 1.0f }) {
+		const float x = s * 264, y = 404;
+		std::vector<ImVec2> drop = { { x, y - 100 } };
+
+		add_curve(drop, drop.back(), { x + 24, y - 54 }, { x + 50, y + 42 }, { x, y + 100 });
+		add_curve(drop, drop.back(), { x - 50, y + 42 }, { x - 24, y - 54 }, { x, y - 100 });
+		drop.pop_back();
 		pen.push();
-		pen.turn(-side * 18.0f, cx, by - 62);
-		pen.move(0.0f, -forward * 22.0f);
-		pen.line(cx, by - 62, cx, by - 36, Ink::THICK, 6.0f);
-		pen.circle(cx, by, 34, Ink::PART);
-		if (kicked)
-			pen.circle(cx, by, 33, Ink::LIT, 0.85f);
-		ball_pattern(pen, cx, by, 34);
+		pen.turn(s * 14.0f, x, y);
+		pen.tint(BLACK, MUCH);
+		pen.shape(drop, true, Ink::PART);
 		pen.pop();
-		pen.text(cx + 48, by + 6, "BALL", Align::LEFT);
+	}
+
+	/* The screen */
+	pen.tint(BLACK, MUCH);
+	pen.rect(-250, 545, 500, 405, 30, Ink::PART);
+	pen.tint();
+	pen.rect(-232, 562, 464, 371, 20, Ink::DETAIL);
+
+	/* The desk: its front, its top, what is printed on it, the oval and
+	 * its slot */
+	std::vector<ImVec2> edge = { { -390, 1290 } };
+
+	add_curve(edge, edge.back(), { -392, 1340 }, { -362, 1370 }, { -302, 1374 });
+	add_curve(edge, edge.back(), { -160, 1392 }, { 160, 1392 }, { 302, 1374 });
+	add_curve(edge, edge.back(), { 362, 1370 }, { 392, 1340 }, { 390, 1290 });
+	std::vector<ImVec2> front = edge;
+
+	for (auto at = edge.rbegin(); at != edge.rend(); ++at)
+		front.push_back({ at->x, at->y + 64 });
+	pen.tint(BLACK, MUCH);
+	pen.shape(front, true, Ink::BODY);
+	std::vector<ImVec2> top = { { -386, DESK }, { 386, DESK } };
+
+	top.insert(top.end(), edge.rbegin(), edge.rend());
+	pen.tint(BLUE, MUCH);
+	pen.shape(top, true, Ink::BODY);
+	pen.tint();
+	pen.rect(-352, 1058, 214, 66, 14, Ink::DETAIL);
+	pen.text(-245, 1106, "ROLLing", Align::CENTRE, 13.0f);
+	const ImVec2 sight = { -262, 1222 };
+
+	pen.ellipse(sight.x, sight.y, 66, 38, Ink::DETAIL);
+	pen.ellipse(sight.x, sight.y, 52, 30, Ink::DETAIL);
+	pen.ellipse(sight.x, sight.y, 22, 13, Ink::DETAIL);
+	pen.line(sight.x - 22, sight.y, sight.x + 22, sight.y, Ink::DETAIL);
+	pen.line(sight.x, sight.y - 13, sight.x, sight.y + 13, Ink::DETAIL);
+	const ImVec2 cross = { -58, 1342 };
+
+	pen.shape({ { cross.x - 56, cross.y - 28 }, { cross.x - 40, cross.y - 28 }, { cross.x, cross.y - 6 },
+	            { cross.x + 40, cross.y - 28 }, { cross.x + 56, cross.y - 28 }, { cross.x + 12, cross.y },
+	            { cross.x + 56, cross.y + 28 }, { cross.x + 40, cross.y + 28 }, { cross.x, cross.y + 6 },
+	            { cross.x - 40, cross.y + 28 }, { cross.x - 56, cross.y + 28 }, { cross.x - 12, cross.y } },
+	          true, Ink::DETAIL);
+	pen.tint(GREEN, MUCH);
+	pen.ellipse(0, 1237, 173, 72, Ink::PART);
+	pen.tint(BLACK, MUCH);
+	pen.rect(-78, 1226, 156, 24, 10, Ink::PART);
+	pen.tint();
+
+	/* START and VIEW CHANGE, lit and sinking when pressed */
+	for (const auto &[id, x, y] : { std::tuple{ "start", -272.0f, 1268.0f }, std::tuple{ "view", 280.0f, 1270.0f } }) {
+		const bool on = c.on(id);
+
+		pen.light(c.light(id));
+		pen.ellipse(x, y, 40, 24, Ink::DETAIL);
+		pen.push();
+		pen.sink(on, x, y);
+		pen.tint(GREEN, MUCH);
+		pen.ellipse(x, y, 30, 17, Ink::PART);
+		pen.tint();
+		if (on)
+			pen.ellipse(x, y, 28, 15, Ink::LIT);
+		pen.pop();
+	}
+
+	/* The handlebar, turned: its stem, its U and the logo disk, then each
+	 * grip with its trigger (pulled towards it) and SMASH on top */
+	pen.push();
+	pen.turn(turn, 0, PY);
+	pen.light(c.light("handlebar"));
+	const ImVec2 stem[] = { { 0, 1190 }, { 0, 1240 } };
+	std::vector<ImVec2> bar = { { -GX, 1080 } };
+
+	add_curve(bar, bar.back(), { -GX + 2, 1150 }, { -72, 1172 }, { -24, 1176 });
+	add_curve(bar, bar.back(), { -8, 1177 }, { 8, 1177 }, { 24, 1176 });
+	add_curve(bar, bar.back(), { 72, 1172 }, { GX - 2, 1150 }, { GX, 1080 });
+	pen.tint(GREY, MUCH);
+	pen.band(stem, 10, Ink::PART);
+	pen.band(bar, 11, Ink::PART);
+	pen.circle(0, 1196, 40, Ink::PART);
+	pen.tint();
+	pen.circle(0, 1196, 28, Ink::DETAIL);
+	for (const float s : { -1.0f, 1.0f }) {
+		const float x = s * GX, y = 1000;
+		const char *const brake = s < 0 ? "left_brake" : "right_brake";
+		const char *const smash = s < 0 ? "left_smash" : "right_smash";
+		const float pulled = c.on(brake) ? 9.0f : 0.0f;
+		const bool on = c.on(smash);
+		std::vector<ImVec2> trigger = { { x + s * 20, 950 } };
+
+		add_curve(trigger, trigger.back(), { x + s * (40 - pulled), 952 }, { x + s * (46 - pulled), 972 },
+		          { x + s * (36 - pulled), 994 }, 8);
+		pen.light(c.light(brake));
+		pen.tint(RED, 0.4f);
+		pen.band(trigger, 6, c.on(brake) ? Ink::LIT : Ink::PART);
+		pen.light(c.light("handlebar"));
+		pen.tint(BLUE, MUCH);
+		pen.rect(x - 23, y - 90, 46, 180, 20, Ink::PART);
+		pen.tint();
+		pen.line(x, y - 50, x, y + 72, Ink::DETAIL);
+		pen.light(c.light(smash));
+		pen.rect(x - 21, 896, 42, 32, 10, Ink::DETAIL);
+		pen.push();
+		pen.sink(on, x, 912);
+		pen.tint(GREEN, MUCH);
+		pen.rect(x - 17, 900, 34, 24, 8, Ink::PART);
+		pen.tint();
+		if (on)
+			pen.rect(x - 16, 901, 32, 22, 7, Ink::LIT);
+		pen.pop();
+	}
+	pen.light();
+	pen.pop();
+
+	/* The names beside the cabinet, a line from each to its control */
+	const float side = 410.0f, mid = TEXT * 0.32f / MM;
+	const auto name = [&](const char *id, float s, float y, ImVec2 to, const char *label) {
+		pen.light(c.light(id));
+		pen.text(s * side, y, label, s < 0 ? Align::RIGHT : Align::LEFT);
+		pen.line(s * (side - 14), y - mid, to.x, to.y, Ink::DETAIL);
+		pen.light();
+	};
+
+	for (const float s : { -1.0f, 1.0f }) {
+		name(s < 0 ? "left_smash" : "right_smash", s, 876, about({ s * (GX + 21), 912 }, { 0, PY }, turn), "SMASH");
+		name(s < 0 ? "left_brake" : "right_brake", s, 990, about({ s * (GX + 46), 972 }, { 0, PY }, turn), "BRAKE");
+	}
+	name("handlebar", 1, 1140, about({ 99, 1140 }, { 0, PY }, turn), "HANDLEBAR");
+	name("start", -1, 1282, { -312, 1268 }, "START");
+	name("view", 1, 1262, { 320, 1270 }, "VIEW");
+	pen.light(c.light("view"));
+	pen.text(side, 1262 + 21.0f / MM, "CHANGE", Align::LEFT);
+	pen.light();
+	pen.pop();
+}
+
+/* Rolling Extreme's sit-down from behind and above, as the player comes to
+ * it, in millimetres: the photos of real ones at recreativas m1933 and
+ * m14267 and in MAME's PR 16579, the parts of SD p. 6-7, 25, 33-35. The
+ * monitor cabinet with its green marquee, the screen and the speakers under
+ * it; the two brake pedals over the aluminium foot rests in front of it; the
+ * coin tower on the right, its door towards the seat, START and VIEW CHANGE
+ * on its top, START on the left (SD p. 34); the blue seat on the green cover
+ * of its platform, tilting on its axis 12 degrees each way (HEURISTIC: no
+ * manual gives its travel); on each side the grey bar, fixed to the
+ * platform, and its blue grip: SMASH on top and the trigger in front (drawn
+ * beside it), one switch (SD p. 25, 38). The names stand beside the
+ * cabinet, a line from each to its control. */
+void
+rolling_extreme_sitdown(Pen &pen, const Controls &c)
+{
+	/* Units in a millimetre; the axis the seat tilts on; the grips */
+	constexpr float MM = 0.31f, AXIS = 1330.0f, GX = 382.0f, GY = 926.0f;
+	const float tilt = c.value("handlebar") * 12.0f;
+	/* A shape of that right half and of its mirror */
+	const auto both = [](std::vector<ImVec2> half) {
+		for (size_t k = half.size(); k-- > 0;)
+			if (std::abs(half[k].x) > 0.5f)
+				half.push_back({ -half[k].x, half[k].y });
+		return half;
+	};
+
+	pen.push();
+	pen.scale(MM, MM, 0, 0);
+
+	/* The monitor cabinet, further than the seat, drawn smaller: the
+	 * marquee and its lit panel, the blue sides, the screen, the speakers
+	 * and the sticker under it */
+	pen.push();
+	pen.scale(0.8f, 0.8f, 0, 0);
+	pen.tint(GREEN, MUCH);
+	pen.rect(-392, 0, 784, 152, 44, Ink::BODY);
+	pen.tint(BLUE, MUCH);
+	pen.rect(-340, 22, 680, 108, 18, Ink::PART);
+	pen.tint();
+	pen.text(-110, 100, "ROLLing", Align::CENTRE, TEXT, true);
+	pen.text(196, 100, "eX.tre.me", Align::CENTRE, 12.0f);
+	pen.tint(BLUE, MUCH);
+	pen.rect(-392, 152, 784, 690, 12, Ink::BODY);
+	pen.tint(BLACK, MUCH);
+	pen.rect(-356, 158, 712, 678, 10, Ink::BODY);
+	pen.rect(-306, 186, 612, 380, 26, Ink::PART);
+	pen.tint();
+	pen.rect(-288, 202, 576, 348, 18, Ink::DETAIL);
+	pen.line(-356, 600, 356, 600, Ink::DETAIL);
+	for (const float s : { -1.0f, 1.0f }) {
+		pen.tint(BLACK, MUCH);
+		pen.circle(s * 262, 706, 54, Ink::PART);
+		pen.tint();
+		pen.circle(s * 262, 706, 38, Ink::DETAIL);
+		pen.circle(s * 262, 706, 14, Ink::DETAIL);
+	}
+	pen.tint(BLUE, MUCH);
+	pen.rect(-150, 652, 300, 92, 16, Ink::PART);
+	pen.tint();
+	pen.text(0, 712, "ROLLing", Align::CENTRE, 15.0f);
+	pen.pop();
+
+	/* The bridge to the platform; the foot rests and over them the pedals,
+	 * tipping forwards as pushed */
+	pen.tint(GREY, MUCH);
+	pen.rect(-80, 668, 160, 40, 8, Ink::PART);
+	for (const float s : { -1.0f, 1.0f }) {
+		const char *const id = s < 0 ? "left_brake" : "right_brake";
+		const ImVec2 plate[] = { { s * 140, 750 }, { s * 300, 750 }, { s * 346, 1010 }, { s * 150, 1010 } };
+		const ImVec2 pad[] = { { s * 152, 682 }, { s * 286, 682 }, { s * 298, 772 }, { s * 142, 772 } };
+
+		pen.tint(GREY, MUCH);
+		pen.shape(rounded(plate, 10), true, Ink::PART);
+		pen.tint();
+		for (int row = 0; row < 7; row++)
+			for (float x = 170.0f + static_cast<float>(row % 2) * 19.0f; x < 316.0f; x += 38.0f) {
+				const float y = 790.0f + static_cast<float>(row) * 32.0f, d = row % 2 ? 6.0f : -6.0f;
+
+				pen.line(s * (x - 7), y + d, s * (x + 7), y - d, Ink::DETAIL);
+			}
+		pen.light(c.light(id));
+		pen.push();
+		if (c.on(id))
+			pen.scale(1.0f, 0.8f, 0, 772);
+		pen.tint(GREY, MUCH);
+		pen.shape(rounded(pad, 12), true, Ink::PART);
+		pen.tint();
+		if (c.on(id))
+			pen.shape(rounded(pad, 12), true, Ink::LIT, 0.0f, 0.9f);
+		for (float x = 166.0f; x < 280.0f; x += 13.0f)
+			pen.line(s * x, 694, s * (x + 2), 760, Ink::DETAIL);
+		pen.pop();
 		pen.light();
 	}
+
+	/* The coin tower: its door, the printed top, START and VIEW CHANGE by
+	 * its back edge, lit and sinking when pressed */
+	pen.tint(BLUE, MUCH);
+	pen.shape({ { 372, 690 }, { 552, 690 }, { 566, 770 }, { 360, 770 } }, true, Ink::PART);
+	pen.rect(360, 770, 206, 270, 10, Ink::BODY);
+	pen.tint(BLACK, MUCH);
+	pen.rect(388, 800, 150, 214, 12, Ink::PART);
+	pen.tint();
+	pen.rect(412, 824, 22, 40, 4, Ink::DETAIL);
+	pen.rect(492, 824, 22, 40, 4, Ink::DETAIL);
+	pen.rect(428, 958, 70, 32, 6, Ink::DETAIL);
+	pen.shape({ { 386, 698 }, { 538, 698 }, { 542, 720 }, { 382, 720 } }, true, Ink::DETAIL);
+	for (const auto &[id, x] : { std::pair{ "start", 418.0f }, std::pair{ "view", 508.0f } }) {
+		const bool on = c.on(id);
+
+		pen.light(c.light(id));
+		pen.rect(x - 36, 728, 72, 36, 10, Ink::DETAIL);
+		pen.push();
+		pen.sink(on, x, 746);
+		pen.tint(GREEN, MUCH);
+		pen.rect(x - 29, 733, 58, 26, 8, Ink::PART);
+		pen.tint();
+		if (on)
+			pen.rect(x - 28, 734, 56, 24, 7, Ink::LIT);
+		pen.pop();
+	}
+	pen.light();
+
+	/* The platform: its grey base, its green cover, the door at its back */
+	std::vector<ImVec2> base = { { -420, 1420 } };
+
+	add_curve(base, base.back(), { -420, 1476 }, { -300, 1508 }, { 0, 1508 });
+	add_curve(base, base.back(), { 300, 1508 }, { 420, 1476 }, { 420, 1420 });
+	pen.tint(GREY, MUCH);
+	pen.shape(base, true, Ink::BODY);
+	std::vector<ImVec2> cover = { { 0, 1304 } };
+
+	add_curve(cover, cover.back(), { 150, 1304 }, { 230, 1296 }, { 270, 1272 });
+	add_curve(cover, cover.back(), { 316, 1244 }, { 350, 1186 }, { 392, 1188 });
+	add_curve(cover, cover.back(), { 430, 1240 }, { 440, 1360 }, { 414, 1440 });
+	add_curve(cover, cover.back(), { 320, 1474 }, { 150, 1474 }, { 0, 1474 });
+	pen.tint(GREEN, MUCH);
+	pen.shape(both(cover), true, Ink::BODY);
+	pen.tint();
+	pen.rect(-112, 1364, 224, 88, 16, Ink::DETAIL);
+
+	/* The bars and the grips: SMASH on top, the trigger beside, pulled
+	 * towards the grip, both of one switch */
+	for (const float s : { -1.0f, 1.0f }) {
+		const char *const id = s < 0 ? "left_smash" : "right_smash";
+		const bool on = c.on(id);
+		const float pulled = on ? 9.0f : 0.0f;
+		std::vector<ImVec2> bar = { { s * 398, 1236 } };
+		std::vector<ImVec2> trigger = { { s * (GX + 22), GY + 14 } };
+
+		add_curve(bar, bar.back(), { s * 412, 1170 }, { s * GX, 1120 }, { s * GX, 1040 });
+		pen.tint(GREY, MUCH);
+		pen.band(bar, 13, Ink::PART);
+		add_curve(trigger, trigger.back(), { s * (GX + 42 - pulled), GY + 16 }, { s * (GX + 48 - pulled), GY + 36 },
+		          { s * (GX + 38 - pulled), GY + 58 }, 8);
+		pen.light(c.light(id));
+		pen.tint(BLUE, MUCH);
+		pen.band(trigger, 6, on ? Ink::LIT : Ink::PART);
+		pen.rect(s * GX - 26, GY, 52, 128, 22, Ink::PART);
+		pen.ellipse(s * GX, GY + 4, 30, 18, Ink::PART);
+		pen.tint();
+		pen.ellipse(s * GX, GY + 2, 20, 12, Ink::DETAIL);
+		pen.push();
+		pen.sink(on, s * GX, GY + 2);
+		pen.tint(RED, 0.4f);
+		pen.ellipse(s * GX, GY + 2, 15, 8.5f, Ink::PART);
+		pen.tint();
+		if (on)
+			pen.ellipse(s * GX, GY + 2, 14, 7.5f, Ink::LIT);
+		pen.pop();
+		pen.light();
+	}
+
+	/* The seat, tilted on its axis: its green cover and its slides, the
+	 * shell, the sticker on its back */
+	pen.push();
+	pen.turn(tilt, 0, AXIS);
+	pen.light(c.light("handlebar"));
+	std::vector<ImVec2> under = { { 0, 1250 } };
+
+	add_curve(under, under.back(), { 120, 1250 }, { 230, 1252 }, { 246, 1270 });
+	add_curve(under, under.back(), { 258, 1290 }, { 250, 1320 }, { 220, 1326 });
+	add_curve(under, under.back(), { 150, 1330 }, { 80, 1330 }, { 0, 1330 });
+	pen.tint(GREEN, MUCH);
+	pen.shape(both(under), true, Ink::PART);
+	pen.tint(GREY, MUCH);
+	pen.rect(-180, 1246, 24, 50, 6, Ink::PART);
+	pen.rect(156, 1246, 24, 50, 6, Ink::PART);
+	std::vector<ImVec2> shell = { { 0, 712 } };
+
+	add_curve(shell, shell.back(), { 60, 712 }, { 110, 712 }, { 135, 724 });
+	add_curve(shell, shell.back(), { 156, 736 }, { 162, 760 }, { 160, 790 });
+	add_curve(shell, shell.back(), { 158, 820 }, { 150, 846 }, { 148, 862 });
+	add_curve(shell, shell.back(), { 146, 876 }, { 146, 890 }, { 150, 900 });
+	add_curve(shell, shell.back(), { 176, 918 }, { 236, 926 }, { 248, 960 });
+	add_curve(shell, shell.back(), { 258, 976 }, { 258, 994 }, { 256, 1010 });
+	add_curve(shell, shell.back(), { 254, 1120 }, { 252, 1220 }, { 244, 1266 });
+	add_curve(shell, shell.back(), { 180, 1276 }, { 84, 1278 }, { 0, 1278 });
+	pen.tint(BLUE, MUCH);
+	pen.shape(both(shell), true, Ink::BODY);
+	pen.tint();
+	pen.curve({ -140, 868 }, { -70, 850 }, { 70, 850 }, { 140, 868 }, Ink::DETAIL, 0.0f);
+	pen.curve({ -212, 1004 }, { -110, 976 }, { 110, 976 }, { 212, 1004 }, Ink::DETAIL, 0.0f);
+	const ImVec2 sticker[] = { { -146, 1040 }, { 146, 1040 }, { 160, 1216 }, { -160, 1216 } };
+
+	pen.tint(BLUE, 0.3f);
+	pen.shape(rounded(sticker, 24), true, Ink::PART);
+	pen.tint();
+	pen.arc(-104, 1078, 24, -PI * 0.1f, PI * 1.3f, Ink::DETAIL, 3.0f);
+	pen.text(0, 1146, "ROLLing", Align::CENTRE, 15.0f, true, true);
+	pen.text(0, 1194, "eX.tre.me", Align::CENTRE, 11.0f, false, true);
+	pen.light();
+	pen.pop();
+
+	/* The names beside the cabinet, a line from each to its control */
+	const float left = -480.0f, right = 640.0f, mid = TEXT * 0.32f / MM;
+	const auto name = [&](const char *id, float x, float y, ImVec2 to, const char *label) {
+		pen.light(c.light(id));
+		pen.text(x, y, label, x < 0 ? Align::RIGHT : Align::LEFT);
+		pen.line(x < 0 ? x + 14 : x - 14, y - mid, to.x, to.y, Ink::DETAIL);
+		pen.light();
+	};
+
+	name("left_brake", left, 742, { -296, 726 }, "BRAKE");
+	name("left_smash", left, 940, { -GX - 21, GY + 2 }, "SMASH");
+	name("handlebar", left, 1130, about({ -255, 1100 }, { 0, AXIS }, tilt), "SEAT");
+	name("right_brake", right, 636, { 292, 700 }, "BRAKE");
+	name("start", right, 700, { 418, 728 }, "START");
+	name("view", right, 772, { 544, 746 }, "VIEW");
+	pen.light(c.light("view"));
+	pen.text(right, 772 + 21.0f / MM, "CHANGE", Align::LEFT);
+	pen.light();
+	name("right_smash", right, 1230, { GX + 21, GY + 2 }, "SMASH");
+	pen.pop();
+}
+
+/* Rolling Extreme: the upright, or the sit-down */
+void
+rolling_extreme(Pen &pen, const Controls &c)
+{
+	if (c.cabinet() == "sitdown")
+		rolling_extreme_sitdown(pen, c);
+	else
+		rolling_extreme_upright(pen, c);
 }
 
 using Drawing = void (*)(Pen &, const Controls &);
@@ -1143,7 +1907,14 @@ drawing_of(const std::string &game)
 		{ "swracer", racer }, { "airtrix", air_trix }, { "airtrixo", air_trix }, { "von4", virtual_on },
 		{ "atvtrack", atv_track }, { "atvtracka", atv_track }, { "smashdrv", smashing_drive },
 		{ "smashdrvb", smashing_drive }, { "smashdrvs", smashing_drive },
-		{ "gfootbal", football },
+		{ "gfootbal", football }, { "radikalb", radikal_bikers }, { "radikalba", radikal_bikers },
+		{ "footbpow", football_power }, { "footbpow14", football_power }, { "footbpow12", football_power },
+		{ "footbpow11", football_power },
+		{ "speedup", speed_up }, { "speedup21", speed_up }, { "speedup20", speed_up }, { "speedup20a", speed_up },
+		{ "speedup12", speed_up }, { "speedup10", speed_up },
+		{ "surfplnt", surf_planet }, { "surfplnt40", surf_planet }, { "surfplnt31", surf_planet },
+		{ "surfplnt30", surf_planet }, { "surfplnt20", surf_planet }, { "surfplnt12", surf_planet },
+		{ "surfplnt10", surf_planet }, { "rollext", rolling_extreme },
 	};
 
 	for (const auto &[name, drawing] : DRAWINGS)
@@ -1164,7 +1935,7 @@ draw_cabinet(const MenuKit &kit, const std::string &game, const CabinetNow &now,
 
 	/* Measured at rest, so that it does not move as its controls do: the
 	 * row of COIN, SERVICE and TEST centred under it */
-	const CabinetNow rest{ now.controls, {}, false, false, false };
+	const CabinetNow rest{ now.controls, {}, false, false, false, {}, now.cabinet };
 	const Controls at_rest(rest), worked(now);
 	Pen pen(kit);
 

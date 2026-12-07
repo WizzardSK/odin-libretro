@@ -51,7 +51,12 @@ scan_library(LibraryState &state, const GameList &games, const Options &options,
 	for (const GameList::Entry &entry : games.entries()) {
 		const std::string &name = entry.name;
 		const bool theirs = entry.machine != "hikaru";
-		const std::string system = theirs ? "gaelco" : entry.machine;
+		/* Gaelco's three systems: its own 3D chips, PowerVR (ATV Track's),
+		 * or the TMS320C82 (Rolling Extreme's) */
+		const std::string system = !theirs                          ? entry.machine
+		                           : rollext_machine(entry.machine)  ? "c82"
+		                           : gaelco3d_machine(entry.machine) ? "gaelco3d"
+		                                                             : "gaelco";
 		LibraryState::Game game{ name, entry.title, entry.parent, {}, theirs, system };
 
 		if (std::find(state.systems.begin(), state.systems.end(), system) == state.systems.end())
@@ -59,6 +64,11 @@ scan_library(LibraryState &state, const GameList &games, const Options &options,
 		/* Each file it lacks; a set that is nowhere, its zip alone */
 		for (const RomFiles::File &file : games.missing(files, name)) {
 			const std::string set = file.set_of(name) + ".zip";
+
+			/* A set that is not a game (a BIOS, a chip's ROM), nor another
+			 * version */
+			if (!games.has(file.set_of(name)))
+				game.lacks_shared = true;
 
 			if (files.set_there(name, file))
 				game.missing.push_back(file.name + " (" + set + ")");
@@ -298,6 +308,7 @@ library(const Options &command, const GameList &games, Settings &settings, const
 			menus.keep("library", "owned_only", line(filter.owned_only, "on"));
 			menus.keep("library", "variants", line(!filter.variants, "off"));
 			menus.keep("library", "systems", line(!filter.systems.empty(), filter.systems_line().c_str()));
+			menus.keep("library", "size", line(filter.size != 0, LIBRARY_SIZES[filter.size]));
 			scan_library(state, games, options, chosen());
 			library_pictures(display, state, options.artwork);
 		}

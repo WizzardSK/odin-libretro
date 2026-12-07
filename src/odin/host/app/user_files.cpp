@@ -78,6 +78,10 @@ executable_folder()
 std::string
 program_folder()
 {
+#if defined(__ANDROID__)
+	/* The folder the activity chose (shared storage, Odin/) */
+	return env_text("ODIN_ANDROID_FOLDER");
+#endif
 	const std::string appimage = env_text("APPIMAGE");
 
 	if (!appimage.empty())
@@ -91,6 +95,11 @@ program_data_folders()
 	const std::string program = program_folder(), exe = executable_folder();
 	std::vector<std::string> folders;
 
+#if defined(__ANDROID__)
+	/* The data of the APK, which the activity unpacks */
+	if (const std::string data = env_text("ODIN_ANDROID_DATA"); !data.empty())
+		folders.push_back(data);
+#endif
 	if (!program.empty())
 		folders.push_back(program);
 	if (!exe.empty())
@@ -123,6 +132,10 @@ portable_folder()
 	const std::string folder = program_folder();
 	std::error_code error;
 
+#if defined(__ANDROID__)
+	/* Android: always that folder */
+	return folder;
+#endif
 	if (folder.empty())
 		return {};
 	for (const char *name : { "portable.txt", "odin.ini" })

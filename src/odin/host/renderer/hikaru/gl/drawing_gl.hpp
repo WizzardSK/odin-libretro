@@ -53,9 +53,16 @@ public:
 	GlDrawing(const GlDrawing &) = delete;
 	GlDrawing &operator=(const GlDrawing &) = delete;
 
-	void set_scale(unsigned scale) override;
+	void set_size(unsigned scale, unsigned wide) override;
 	bool draws_native() const override { return gl::geometry_shaders(); }
 	bool sorts_per_pixel() const override { return gl::fragment_lists() && gl::primitive_ids(); }
+	unsigned largest_texture() const override
+	{
+		GLint most = 0;
+
+		glGetIntegerv(GL_MAX_TEXTURE_SIZE, &most);
+		return static_cast<unsigned>(most);
+	}
 
 	void begin_scene(const odin_display_list_t &list, const SceneDebug &debug) override;
 	void clear_depth() override;
@@ -100,6 +107,8 @@ public:
 	void compose(const Compose &compose, unsigned shown, const bool layers[2]) override;
 	void present(PictureRect rect, unsigned window_w, unsigned window_h) override;
 	void draw_pmx(const PmxScene &scene, unsigned anisotropy) override;
+	void draw_gaelco3d(const Gaelco3dScene &scene) override;
+	void draw_d3plus(const D3plusScene &scene) override;
 	void prepare_pmx(const std::vector<uint64_t> &keys,
 	                 const std::function<void(unsigned, unsigned)> &progress) override;
 	/* All its programs are made before the first scene: none to list */
@@ -126,16 +135,23 @@ private:
 	struct Pmx;
 	std::shared_ptr<Pmx> m_pmx;
 	void make_pmx(const std::function<void(unsigned, unsigned)> &progress);
+	/* The programs and pictures of the Gaelco 3D boards (gaelco3d_gl.cpp) */
+	struct Gaelco3d;
+	std::shared_ptr<Gaelco3d> m_gaelco3d;
+	/* The program and pictures of Rolling Extreme (d3plus_gl.cpp) */
+	struct D3plus;
+	std::shared_ptr<D3plus> m_d3plus;
 	/* Layers peeled at a time, each with a query of whether it drew, read
 	 * once the batch is done */
 	static constexpr unsigned PEEL_BATCH = 8;
 
-	unsigned width() const { return SCREEN_WIDTH * m_scale; }
+	unsigned width() const { return (SCREEN_WIDTH + 2 * m_wide) * m_scale; }
 	unsigned height() const { return SCREEN_HEIGHT * m_scale; }
 	void build_pictures();
 	void destroy_pictures(bool kept_too);
 	GLuint &kept(unsigned i) { return (i < BUFFERS) ? m_buffers[i] : m_pipe[i - BUFFERS]; }
-	void copy_picture(GLuint from, unsigned from_w, unsigned from_h, GLuint to, unsigned to_w, unsigned to_h);
+	void copy_picture(GLuint from, unsigned from_w, unsigned from_h, GLuint to, unsigned to_w, unsigned to_h,
+	                  GLint inset = 0);
 	void build_blender();
 	void build_quad();
 	void build_compose();
@@ -164,7 +180,7 @@ private:
 	void peel();
 	void draw_peel_layer();
 
-	unsigned m_scale = 1;
+	unsigned m_scale = 1, m_wide = 0;
 	/* Where a list is drawn: a colour buffer and a depth buffer */
 	GLuint m_scene_fb, m_scene_color, m_scene_depth;
 	/* A view with both families of the 101 (begin_families): for each,
@@ -205,6 +221,7 @@ private:
 		GLint above_1, above_2;
 		GLint invert_f, invert_b;
 		GLint clear;
+		GLint layer_x;
 	} m_compose_locs;
 	/* The texture of each layer, kept from frame to frame, and what it
 	 * holds (none before the first) */

@@ -27,18 +27,19 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
+#include "odin/host/app/ball_kick.hpp"
+#include "odin/host/app/gaelco_play.hpp"
+#include "odin/host/app/kept_ranges.hpp"
 #include "odin/host/app/options.hpp"
 #include "odin/host/app/user_files.hpp"
 #include "odin/host/audio/audio_out.hpp"
 #include "odin/host/input/controls.hpp"
-#include "odin/host/input/outputs_network.hpp"
 #include "odin/host/ui/menu_session.hpp"
 #include "odin/machine/boards/atvtrack/atvtrack.hpp"
 #include "odin/machine/cabinet/drive_board.hpp"
@@ -64,17 +65,6 @@ constexpr int DAC_RATE = AtvTrack::DAC_RATE;
 constexpr unsigned VOLUME_UP_FRAMES[] = { 0, 96, 122, 147, 180 };
 static_assert(std::size(VOLUME_UP_FRAMES) == std::size(START_VOLUMES));
 constexpr unsigned VOLUME_FROM = 60, VOLUME_DOWN_FRAMES = 200, VOLUME_GAP = 10;
-/* Kick on the right stick: past KICK_FROM, power is the peak within
- * KICK_RISE frames, then back under KICK_REST to rearm. Pulling back first
- * lifts the ball, until the stick rests BACKSWING_FRAMES. HEURISTIC: all of
- * these, and the ball's height below (no dump of the sensors' PIC). */
-constexpr unsigned KICK_FRAMES = 3, KICK_RISE = 3, BACKSWING_FRAMES = 20;
-constexpr float KICK_FROM = 0.3f, KICK_REST = 0.2f;
-/* The program's kick power, up to 127: the root of both side sensors
- * squared, times the gain (0x8C02F5E0); Odin gives it 10 to 127.
- * HEURISTIC: a real foot's values are unknown. Up to 50
- * passes and past 80 clears the field, so travel is cubed. */
-constexpr float KICK_SOFT = 10.0f, KICK_HARD = 127.0f, KICK_GAIN = 1.2f;
 
 class AtvGame final : public Board {
 public:
@@ -101,18 +91,7 @@ public:
 	bool load_state(const std::string &path) override;
 	std::span<const uint8_t> io_outputs() const override { return m_outputs; }
 	std::span<const uint8_t> output_levels() const override { return m_levels; }
-	LinkStatus link_status() const override
-	{
-		const GaelcoLink *const link = m_board->link();
-		LinkStatus status;
-
-		status.failed = m_board->link_failed();
-		status.board = link || status.failed;
-		status.linked = link != nullptr;
-		status.previous = link && link->previous_linked();
-		status.next = link && link->next_linked();
-		return status;
-	}
+	LinkStatus link_status() const override { return link_status_of(m_board->link(), m_board->link_failed()); }
 	const std::vector<int16_t> &sound(bool optional) const override
 	{
 		return optional ? m_board->woofer() : m_board->sound();
@@ -130,16 +109,10 @@ public:
 		return (static_cast<int>(motors[0]) - static_cast<int>(motors[1])) * DriveBoard::MOST / 255;
 	}
 
-private:
-	struct Kick {
-		float x = 0.0f, forward = 0.0f, back = 0.0f;
-		unsigned rise = 0, frames = 0, rested = 0;
-		bool spent = false;
-		AtvTrack::BallSensors::value_type sensors = AtvTrack::BALL_AT_REST;
-	};
+	KeptRanges &ranges() { return m_ranges; }
 
+private:
 	void read_controls();
-	void read_kick(const CabinetInputs &in, unsigned player);
 
 	std::string m_name, m_kept;
 	std::unique_ptr<AtvTrack> m_board;
@@ -149,19 +122,19 @@ private:
 	std::vector<GameControl> m_wiring;
 	std::vector<PortSwitch> m_grounded;
 	std::vector<unsigned> m_grounded_analog;
-	/* The channels of CabinetInputs of the stick that kicks each ball, side
-	 * then forward; none for a game without balls */
-	std::array<std::optional<std::array<uint8_t, 2>>, 2> m_balls;
+	BallSticks m_balls;
 	/* The frames VOLUME - then VOLUME + are held at power-on (0: not) */
 	unsigned m_volume_down, m_volume_up;
 	unsigned m_coin = 0;
-	Kick m_kick[2];
+	/* HEURISTIC: the lift of the ball */
+	BallKick m_kick[2]{ { AtvTrack::BALL_AT_REST, 200.0f }, { AtvTrack::BALL_AT_REST, 200.0f } };
 	/* The outputs as JVS counts them: output n is bit n - 1 of the
 	 * system pins, then a channel of the motor DAC that runs (GameOutput) */
 	std::array<uint8_t, 3> m_outputs{};
 	/* How hard each one drives: a pin on, all; a channel, its level */
 	std::array<uint8_t, 24> m_levels{};
 	bool m_wheel_motor;
+	KeptRanges m_ranges;
 };
 
 std::unique_ptr<AtvTrack>
@@ -187,17 +160,9 @@ AtvGame::AtvGame(const Game &game, Controls &controls, Display &display, const s
                  std::optional<unsigned> volume_frames, bool verbose)
 	: m_name(game.name), m_kept(kept), m_board(make_board(game)), m_controls(controls), m_display(display),
 	  m_wiring(game.controls), m_grounded(game.grounded_pins), m_grounded_analog(game.grounded_analog),
-	  m_volume_down(volume_frames ? VOLUME_DOWN_FRAMES : 0), m_volume_up(volume_frames.value_or(0)),
-	  m_wheel_motor(game.wheel_motor)
+	  m_balls(ball_sticks(game.controls)), m_volume_down(volume_frames ? VOLUME_DOWN_FRAMES : 0),
+	  m_volume_up(volume_frames.value_or(0)), m_wheel_motor(game.wheel_motor)
 {
-	for (const GameControl &control : m_wiring)
-		if (control.ball != GameControl::Ball::NONE) {
-			std::optional<std::array<uint8_t, 2>> &stick = m_balls[control.player];
-
-			if (!stick)
-				stick.emplace();
-			(*stick)[control.ball == GameControl::Ball::FORWARD] = control.analog;
-		}
 	m_board->set_name(m_name);
 	m_board->set_verbose(verbose);
 	m_board->set_motion_platform(game.motion_platform);
@@ -216,59 +181,6 @@ bool
 AtvGame::load_state(const std::string &path)
 {
 	return m_board->load_state(path);
-}
-
-/* The value of a channel of the ADC for a channel of CabinetInputs, from
- * span[0] at the low end of the control to span[1] at its high end */
-uint8_t
-adc_value(const std::array<uint8_t, 2> &span, uint16_t channel)
-{
-	return static_cast<uint8_t>(std::lround(span[0] + (span[1] - span[0]) * (channel / 65535.0)));
-}
-
-/* Right stick: forward sets power, sideways direction, pull-back height. The
- * game reads power from the side sensors, height from the middle one,
- * direction from right minus left (BallTest page). */
-void
-AtvGame::read_kick(const CabinetInputs &in, unsigned player)
-{
-	Kick &kick = m_kick[player];
-	const auto axis = [&](unsigned half) {
-		return (static_cast<float>(in.jvs_analog[(*m_balls[player])[half]]) - 32768.0f) / 32768.0f;
-	};
-	const float x = axis(0), forward = -axis(1), far = std::hypot(x, forward);
-
-	kick.back = std::max(kick.back, -forward);
-	kick.rested = far < KICK_REST ? kick.rested + 1 : 0;
-	if (kick.rested >= BACKSWING_FRAMES)
-		kick.back = 0.0f;
-
-	if (kick.frames > 0) {
-		if (--kick.frames == 0)
-			kick.sensors = AtvTrack::BALL_AT_REST;
-	} else if (kick.spent) {
-		kick.spent = forward > KICK_REST;
-	} else if (forward > KICK_FROM) {
-		if (forward >= kick.forward) {
-			kick.forward = forward;
-			kick.x = x;
-		}
-		if (++kick.rise >= KICK_RISE) {
-			const float travel = std::clamp((std::hypot(kick.x, kick.forward) - KICK_FROM) / (1.0f - KICK_FROM), 0.0f, 1.0f);
-			const float power = KICK_SOFT + (KICK_HARD - KICK_SOFT) * travel * travel * travel;
-			const float force = power / KICK_GAIN / std::sqrt(2.0f * (1.0f + kick.x * kick.x));
-			const auto side = [&](float turned) { return static_cast<uint8_t>(128.0f + force * (1.0f + turned)); };
-
-			kick.sensors = { static_cast<uint8_t>(0x30 + static_cast<int>(kick.back * 200.0f)), side(-kick.x), side(kick.x) };
-			kick.frames = KICK_FRAMES;
-			kick.spent = true;
-			kick.back = kick.forward = 0.0f;
-			kick.rise = 0;
-		}
-	} else {
-		kick.forward = 0.0f;
-		kick.rise = 0;
-	}
 }
 
 void
@@ -312,9 +224,9 @@ AtvGame::read_controls()
 	if (m_balls[0] || m_balls[1]) {
 		for (unsigned player = 0; player < 2; player++)
 			if (m_balls[player])
-				read_kick(in, player);
-		m_board->set_ball_sensors({ m_kick[0].sensors, m_kick[1].sensors },
-		                          { m_kick[0].frames > 0, m_kick[1].frames > 0 });
+				m_kick[player].read(in, *m_balls[player]);
+		m_board->set_ball_sensors({ m_kick[0].sensors(), m_kick[1].sensors() },
+		                          { m_kick[0].kicked(), m_kick[1].kicked() });
 	}
 	m_board->set_switches(switches);
 	m_board->set_analog(analog);
@@ -327,12 +239,16 @@ AtvGame::run_frame()
 	const DisplayUpscaleMode mode = m_display.upscale_mode();
 
 	/* Fall back to Snap without geometry shaders, as Renderer::draw_mesh
-	 * does */
-	m_board->set_look(m_display.scale(), static_cast<unsigned>(mode == DisplayUpscaleMode::NATIVE && !m_display.draws_native()
-	                                                                   ? DisplayUpscaleMode::SNAP
-	                                                                   : mode),
-	                  m_display.sorts_per_pixel());
+	 * does; neither in a wide picture (HACK), as there */
+	const DisplayUpscaleMode look = m_display.board_wide() ? DisplayUpscaleMode::RAW
+	                                : mode == DisplayUpscaleMode::NATIVE && !m_display.draws_native()
+	                                        ? DisplayUpscaleMode::SNAP
+	                                        : mode;
+
+	m_board->set_look(m_display.scale(), static_cast<unsigned>(look), m_display.sorts_per_pixel());
+	m_board->set_wide(m_display.board_wide());
 	m_board->run_frame();
+	m_ranges.follow(*m_board);
 	m_outputs.fill(0);
 	m_levels.fill(0);
 	for (unsigned bit = 0; bit < 11; bit++)
@@ -356,35 +272,10 @@ Ended
 play_atvtrack(const Options &options, const Game &game, const GameList &games, Settings &settings,
               const std::string &settings_file, Display &display, Keyboard &keys, Pointers *pointers, Opened &opened)
 {
-	Controls controls(keys, game.controls, game.outputs, settings, game.name);
+	GaelcoPlay play(options, game, games, settings, settings_file, display, keys, pointers, opened, DAC_RATE);
 
-	controls.set_pointers(pointers);
-	controls.set_wheel_rotation(wheel_rotation_of(settings, game.name));
-	/* The pads shake and the wheel turns unless [players.<game>] says off */
-	controls.feel_game(game, vibration_on(settings, game.name));
-	controls.set_wheel_force(wheel_force_of(settings, game.name));
-	controls.set_vibration_force(vibration_force_of(settings, game.name));
-
-	const bool network = network_on(settings);
-	std::unique_ptr<OutputsNetwork> outputs =
-		network ? OutputsNetwork::open(game.name, game.outputs) : nullptr;
-
-	/* The DAC's rate, its woofer as game_sound says. None at unthrottled
-	 * frames, which do not keep time (-u). */
-	Options sound_options = options;
-	const GameSound sound = game_sound(sound_options, game, settings);
-	std::unique_ptr<AudioOut> audio;
-
-	if (sound_options.sound && options.unthrottled && options.sound_asked)
-		std::fprintf(stderr, "sound: not with -u\n");
-	else if (sound_options.sound && !options.unthrottled)
-		audio = AudioOut::make(*sound_options.sound, sound.level, options.sound_device, DAC_RATE);
-	if (audio && game.woofer)
-		audio->set_woofer(sound.woofer_hz);
-	if (audio && options.volume != 100)
-		audio->set_volume(static_cast<float>(options.volume) / 100.0f);
-	if (audio && sound_options.sound == AudioOut::Mode::MIX && sound.level != 0)
-		std::printf("sound: the woofer at %+g dB in the mix\n", sound.level);
+	if (play.audio && play.sound_options.sound == AudioOut::Mode::MIX && play.sound.level != 0)
+		std::printf("sound: the woofer at %+g dB in the mix\n", play.sound.level);
 
 	std::optional<unsigned> volume_frames;
 
@@ -403,12 +294,10 @@ play_atvtrack(const Options &options, const Game &game, const GameList &games, S
 		                                                               : at - std::begin(START_VOLUMES)];
 	}
 
-	AtvGame running(game, controls, display, SaveFolder::of_game(game.name, options.saves).path("kept.bin"),
+	AtvGame running(game, play.controls, display, SaveFolder::of_game(game.name, options.saves).path("kept.bin"),
 	                volume_frames, options.verbose);
 
-	display.attach_scenes(game.name, game.title);
-
-	bool started = true;
+	play.attach(running.ranges());
 
 	/* The link cable of the games that have one (Game::Link) */
 	const NetLinkSettings link = link_settings(settings);
@@ -451,25 +340,12 @@ play_atvtrack(const Options &options, const Game &game, const GameList &games, S
 			std::fprintf(stderr, "cabinet: %s keeps no settings yet: set its %s cabinet once in its test menu\n",
 			             game.name.c_str(), model.name.c_str());
 	}
+	/* HACK: its main view may widen past 4:3 */
+	display.set_widens(game.widescreen ? Pmx1::WIDTH : 0);
 
-	if (!options.state_path.empty()) {
-		started = running.load_state(options.state_path);
-		if (started)
-			std::printf("loaded state '%s', frame %u\n", options.state_path.c_str(), running.frame());
-	}
+	const Ended ended = play.run(running, running.ranges());
 
-	Ended ended = Ended::FAILED;
-
-	if (started) {
-		Session session(sound_options, game, running, nullptr, display, keys, controls, audio.get(),
-		                std::move(outputs), network, settings, settings_file, games);
-
-		std::printf("Running\n");
-		ended = session.run();
-		opened = session.opened();
-	}
-	std::printf("Finalizing\n");
-	display.detach();
+	display.set_widens(0);
 	return ended;
 }
 

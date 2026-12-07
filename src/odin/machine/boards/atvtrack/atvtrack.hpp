@@ -44,6 +44,7 @@
 #include "odin/machine/cabinet/netbd_ring.hpp"
 #include "odin/machine/chips/pmx1/pmx1.hpp"
 #include "odin/machine/chips/pmx1/pmx1_core.hpp"
+#include "odin/machine/core/learned_ranges.hpp"
 #include "odin/machine/cpu/sh4/sh4.hpp"
 
 namespace odin {
@@ -161,6 +162,13 @@ public:
 	{
 		m_pmx.set_look(fine, flat_mode, card_sorts);
 	}
+	/* HACK, a wide picture: `wide` pixels more on each side */
+	void set_wide(unsigned wide)
+	{
+		m_wide = wide;
+		m_pmx.set_wide(wide);
+		m_core.set_wide(wide > 0);
+	}
 	PmxScene take_scene() { return m_pmx.take_scene(); }
 	/* Its DAC puts out black */
 	bool dac_blanked() const { return m_core.dac_blanked(); }
@@ -172,6 +180,13 @@ public:
 
 	/* The motor DAC's four channels, 0 to 255 (motor_pins) */
 	const std::array<uint8_t, 4> &motors() const { return m_motors; }
+
+	/* The ranges the program has learned for its analog channels since
+	 * power-on (ATV Track, Smashing Drive; none before it has set them, or
+	 * for another program), and widening them to cover `kept`
+	 * (learned_ranges.hpp) */
+	std::optional<LearnedRanges> learned_ranges() const;
+	void widen_ranges(const LearnedRanges &kept);
 
 	/* ATV Track's motion platform (Game::motion_platform): its two sides
 	 * move as the motor DAC drives them, and the board reads where they
@@ -249,7 +264,7 @@ protected:
 		uint16_t port_a_read() override;
 		void port_a_write(uint16_t pins) override;
 		void unanswered(bool is_write, uint32_t addr, uint32_t size, uint64_t value) override;
-		void hook() override {}
+		void hook() override;
 
 	private:
 		AtvTrack &m_board;
@@ -326,6 +341,16 @@ protected:
 	std::unordered_set<uint64_t> m_told;
 	uint16_t m_system = 0;
 	bool m_slave_enabled = false, m_slave_running = false;
+	unsigned m_wide = 0;
+	void widen_width();
+	/* Smashing Drive: the factor its slope is widened by, and whether the
+	 * slave's hook is set (widen_slope) */
+	float m_slope_scale = 1.0f;
+	bool m_hooked = false;
+	bool slope_code();
+	void widen_slope();
+	void read_slope();
+	void scale_slope(float factor);
 	unsigned m_frame = 0;
 	uint32_t m_frame_slices = SLICES_PER_60TH;
 };
