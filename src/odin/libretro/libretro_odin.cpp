@@ -988,9 +988,16 @@ load_game_list(Core &c)
 		std::ifstream in(path, std::ios::binary);
 		const std::string old((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
+		/* Closed before it is written: Windows kept an older list when
+		 * it was still open for reading */
+		in.close();
 		if (old != text) {
 			std::ofstream out(path, std::ios::binary | std::ios::trunc);
 			out << text;
+			out.close();
+			if (!out)
+				log(RETRO_LOG_ERROR, "Cannot write %s: an older game list may be used\n",
+				    path.string().c_str());
 		}
 	}
 	return c.games.load(path.string());
