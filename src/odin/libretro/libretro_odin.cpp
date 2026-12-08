@@ -816,6 +816,9 @@ struct Core {
 	 * adds on each side of the screen this frame (wide_of) */
 	bool widescreen = false;
 	unsigned wide = 0;
+	/* The Gaelco 3D's Interlaced Picture (Both Fields) and Polygon Edges
+	 * (Wide); NNshi's defaults: One Picture, Fine */
+	bool board_fields = false, wide_edges = false;
 	DisplayUpscaleMode upscale_mode = DisplayUpscaleMode::SNAP;
 	unsigned shown_w = 0, shown_h = 0;
 	/* The speed, in the log every SPEED_FRAMES frames */
@@ -824,6 +827,10 @@ struct Core {
 };
 
 constexpr unsigned MOST_SCALE = 6;
+/* A Hikaru frame in its own time: 528 lines of 818 dots at the dot clock of
+ * hikaru.cpp (25 947 290 Hz), 60.0765 a second, the sound of each frame
+ * made for that long (NNshi) */
+constexpr double HIKARU_FPS = 25947290.0 / (818.0 * 528.0);
 /* The most a wide picture adds on each side, in 640ths (16:9: 108) */
 constexpr unsigned MOST_WIDE = 120;
 constexpr unsigned MOST_WIDTH = (Renderer::WIDTH + 2 * MOST_WIDE) * MOST_SCALE;
@@ -862,6 +869,18 @@ set_woofer_cutoff(Core &c)
 	c.woofer_low = LowPass(c.woofer_hz, static_cast<int>(rate));
 	if (c.gaelco)
 		c.gaelco->set_woofer_cutoff(c.woofer_hz);
+}
+
+/* The Gaelco 3D's own options shown only while one of its games is loaded */
+void
+show_gaelco3d_options(bool shown)
+{
+	for (const char *key : { "odin_gaelco3d_fields", "odin_gaelco3d_edges" }) {
+		retro_core_option_display display{ key, shown };
+
+		if (environ_cb)
+			environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
+	}
 }
 
 const char *
@@ -905,6 +924,10 @@ read_options(Core &c)
 {
 	if (const char *v = option_value("odin_scale"))
 		c.scale = std::clamp<unsigned>(static_cast<unsigned>(std::atoi(v)), 1, MOST_SCALE);
+	if (const char *v = option_value("odin_gaelco3d_fields"))
+		c.board_fields = !std::strcmp(v, "both");
+	if (const char *v = option_value("odin_gaelco3d_edges"))
+		c.wide_edges = !std::strcmp(v, "wide");
 	if (const char *v = option_value("odin_widescreen"))
 		c.widescreen = !std::strcmp(v, "enabled");
 	if (const char *v = option_value("odin_anisotropy"))
@@ -1752,6 +1775,8 @@ gaelco_next()
 	look.card_sorts = core->own->sorts_per_pixel();
 	look.largest_texture = core->own->largest_texture();
 	look.wide = core->wide;
+	look.board_fields = core->board_fields;
+	look.wide_edges = core->wide_edges;
 }
 
 /* The frame the board ran: its scene, if it drew one, its sound and shakes */
@@ -1878,6 +1903,7 @@ retro_set_environment(retro_environment_t cb)
 	bool categories_supported = false;
 	libretro_set_core_options(cb, &categories_supported);
 	show_sound_options(nullptr);
+	show_gaelco3d_options(false);
 
 	/* RetroPad, or Light Gun for a sight on the light gun */
 	static const retro_controller_description DEVICES[] = {
@@ -1924,14 +1950,13 @@ retro_get_system_av_info(retro_system_av_info *info)
 	info->geometry.max_width = MOST_WIDTH;
 	info->geometry.max_height = Renderer::HEIGHT * MOST_SCALE;
 	info->geometry.aspect_ratio = 4.0f / 3.0f;
-	/* The board's frames as the desktop runs them: a Hikaru's 60 a second
-	 * (its own timing gives 60.08, hikaru.cpp); a Gaelco board's frame of
-	 * its screen, 59.3916 a second on ATV Track (GaelcoRun::fps), as long as the desktop
-	 * holds each (frame_nanoseconds). At 60 a Gaelco game handed over 1 %
-	 * more sound than the frontend played in that time: its buffer full
-	 * and, with audio sync, uneven frames (NNshi) */
+	/* The board's frames at its own rate: a Hikaru's 60.0765 a second
+	 * (HIKARU_FPS), a Gaelco board's frame of its screen (GaelcoRun::fps):
+	 * as long as the sound each frame makes. At 60 a Gaelco game handed
+	 * over 1 % more sound than the frontend played in that time: its buffer
+	 * full and, with audio sync, uneven frames (NNshi) */
 	const bool gaelco = core && core->gaelco;
-	info->timing.fps = gaelco ? core->gaelco->fps() : 60.0;
+	info->timing.fps = gaelco ? core->gaelco->fps() : HIKARU_FPS;
 	/* A Gaelco board's DAC: 32 227 pairs a second */
 	info->timing.sample_rate = gaelco ? core->gaelco->sound_rate() : 44100.0;
 }
@@ -2007,6 +2032,7 @@ retro_load_game(const retro_game_info *info)
 
 	read_options(*core);
 	show_sound_options(sound_game(core->game->name));
+	show_gaelco3d_options(gaelco3d_machine(core->game->machine));
 
 	retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
 	environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format);
@@ -2119,6 +2145,7 @@ retro_unload_game(void)
 		return;
 	log(RETRO_LOG_INFO, "content unloaded\n");
 	show_sound_options(nullptr);
+	show_gaelco3d_options(false);
 	audio_multi = {};
 	for (unsigned player = 0; player < 2; player++)
 		if (core->set_rumble && core->rumbling[player]) {

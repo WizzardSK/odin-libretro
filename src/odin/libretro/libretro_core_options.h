@@ -105,6 +105,26 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
+      "odin_gaelco3d_fields",
+      "Interlaced Picture",
+      NULL,
+      "The Gaelco 3D games (Speed Up, Surf Planet, Radikal Bikers, Football Power) draw an interlaced picture: One Picture, each field shown as a whole picture; Both Fields, the two fields kept on their own lines, as the board keeps them.",
+      NULL,
+      NULL,
+      { { "one", "One Picture" }, { "both", "Both Fields" }, { NULL, NULL } },
+      "one"
+   },
+   {
+      "odin_gaelco3d_edges",
+      "Polygon Edges",
+      NULL,
+      "The Gaelco 3D games above 1x or with Widescreen: Fine, each polygon drawn to its own outline; Wide, half a board pixel wider on every side, as the board's own coarser pixels cover them.",
+      NULL,
+      NULL,
+      { { "fine", "Fine" }, { "wide", "Wide" }, { NULL, NULL } },
+      "fine"
+   },
+   {
       "odin_threaded",
       "Threaded Board (Restart)",
       NULL,
