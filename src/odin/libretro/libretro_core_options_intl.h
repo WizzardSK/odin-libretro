@@ -7673,15 +7673,15 @@ struct retro_core_options_v2 options_eo = {
 #define OPTION_VAL_SNAP_ES "Ajustar"
 #define OPTION_VAL_NATIVE_ES "Nativa"
 #define OPTION_VAL_RAW_ES "Datos en bruto"
-#define ODIN_WIDESCREEN_LABEL_ES NULL
-#define ODIN_WIDESCREEN_INFO_0_ES NULL
-#define ODIN_GAELCO3D_FIELDS_LABEL_ES NULL
-#define ODIN_GAELCO3D_FIELDS_INFO_0_ES NULL
-#define OPTION_VAL_ONE_ES NULL
-#define OPTION_VAL_BOTH_ES NULL
-#define ODIN_GAELCO3D_EDGES_LABEL_ES NULL
-#define ODIN_GAELCO3D_EDGES_INFO_0_ES NULL
-#define OPTION_VAL_FINE_ES NULL
+#define ODIN_WIDESCREEN_LABEL_ES "Imagen panorámica (modificación)"
+#define ODIN_WIDESCREEN_INFO_0_ES "Estira la imagen principal del formato original en 4:3 del mueble a 16:9, siguiendo la relación de aspecto del escritorio. Amplio: el juego dibujará más contenidos a los lados y los elementos 2D se mantendrán en la parte central. Solo se aplicará en aquellos juegos conocidos por aceptar esta modificación, los demás se mantendrán en 4:3."
+#define ODIN_GAELCO3D_FIELDS_LABEL_ES "Imagen entrelazada"
+#define ODIN_GAELCO3D_FIELDS_INFO_0_ES "Los juegos en 3D de Gaelco (Speed Up, Surf Planet, Radikal Bikers, Football Power) renderizan su imagen de forma entrelazada. Imagen única: cada campo se dibujará como una imagen completa. Ambos campos: los dos campos se quedarán en sus líneas correspondientes, tal y como los mostraría su placa."
+#define OPTION_VAL_ONE_ES "Imagen única"
+#define OPTION_VAL_BOTH_ES "Ambos campos"
+#define ODIN_GAELCO3D_EDGES_LABEL_ES "Bordes de polígonos"
+#define ODIN_GAELCO3D_EDGES_INFO_0_ES "Para los juegos en 3D de Gaelco con resoluciones superiores a × 1 o con imagen panorámica. Finos: cada polígono dibujará su borde propio. Anchos: se ampliará medio píxel por cada lado, de la misma forma como los cubriría la placa."
+#define OPTION_VAL_FINE_ES "Finos"
 #define OPTION_VAL_WIDE_ES "Amplio"
 #define ODIN_THREADED_LABEL_ES "Placa multihilo (es necesario reiniciar)"
 #define ODIN_THREADED_INFO_0_ES "La placa ejecutará el siguiente fotograma en un hilo independiente mientras se está dibujando el fotograma anterior, tal y como hace la versión para escritorio de Odin: es más rápido en la mayoría de equipos y añade un fotograma de latencia. Desactiva esta opción para que se ejecute y renderice cada fotograma por turnos."
@@ -7751,19 +7751,19 @@ struct retro_core_options_v2 options_eo = {
 #define ODIN_GFOOTBAL_OPTION_LEVEL_INFO_0_ES "Nivela el volumen del subwoofer de Gaelco Football respecto a los altavoces al utilizar los modos de sonido Ambos, 4.0 o Solo subwoofer."
 #define ODIN_SMASHDRV_SOUND_MODE_INFO_0_ES "Smashing Drive tiene un subwoofer conectado al segundo par de canales de la placa: Principal: solo reproducirá los altavoces; Ambos: mezclará los graves del subwoofer con su nivel, tal y como lo reproduciría la versión para escritorio; 4.0: reproducirá cuatro canales, los altavoces en los canales delanteros y el canal del subwoofer en el trasero (RetroArch generará el estéreo, una versión de RetroArch sin soporte de sonido multicanal seleccionará Ambos); Solo subwoofer: reproducirá solo los graves que estén por debajo del Umbral del subwoofer."
 #define ODIN_SMASHDRV_OPTION_LEVEL_INFO_0_ES "Nivela el volumen del subwoofer de Smashing Drive respecto a los altavoces al utilizar los modos de sonido Ambos, 4.0 o Solo subwoofer."
-#define ODIN_RADIKALB_SOUND_MODE_INFO_0_ES NULL
-#define ODIN_RADIKALB_OPTION_LEVEL_INFO_0_ES NULL
-#define ODIN_FOOTBPOW_SOUND_MODE_INFO_0_ES NULL
-#define ODIN_FOOTBPOW_OPTION_LEVEL_INFO_0_ES NULL
-#define ODIN_SURFPLNT_SOUND_MODE_INFO_0_ES NULL
-#define ODIN_SURFPLNT_OPTION_LEVEL_INFO_0_ES NULL
-#define ODIN_ROLLEXT_SOUND_MODE_INFO_0_ES NULL
-#define ODIN_ROLLEXT_OPTION_LEVEL_INFO_0_ES NULL
-#define ODIN_SPEEDUP_SOUND_MODE_INFO_0_ES NULL
-#define OPTION_VAL_OPTION_ODIN_SPEEDUP_SOUND_MODE_ES NULL
-#define ODIN_SPEEDUP_OPTION_LEVEL_LABEL_ES NULL
-#define ODIN_SPEEDUP_OPTION_LEVEL_INFO_0_ES NULL
-#define ODIN_SPEEDUP_WOOFER_CUTOFF_INFO_0_ES NULL
+#define ODIN_RADIKALB_SOUND_MODE_INFO_0_ES "Radikal Bikers tiene un subwoofer conectado al segundo par de canales de la placa: Principal: solo reproducirá los altavoces; Ambos: mezclará los graves del subwoofer con su nivel, tal y como lo reproduciría la versión para escritorio; 4.0: reproducirá cuatro canales, los altavoces en los canales delanteros y el canal del subwoofer en el trasero (RetroArch generará el estéreo, una versión de RetroArch sin soporte de sonido multicanal seleccionará Ambos); Solo subwoofer: reproducirá solo los graves que estén por debajo del Umbral del subwoofer."
+#define ODIN_RADIKALB_OPTION_LEVEL_INFO_0_ES "Nivela el volumen del subwoofer de Radikal Bikers respecto a los altavoces al utilizar los modos de sonido Ambos, 4.0 o Solo subwoofer."
+#define ODIN_FOOTBPOW_SOUND_MODE_INFO_0_ES "Football Power tiene un subwoofer conectado al segundo par de canales de la placa: Principal: solo reproducirá los altavoces; Ambos: mezclará los graves del subwoofer con su nivel, tal y como lo reproduciría la versión para escritorio; 4.0: reproducirá cuatro canales, los altavoces en los canales delanteros y el canal del subwoofer en el trasero (RetroArch generará el estéreo, una versión de RetroArch sin soporte de sonido multicanal seleccionará Ambos); Solo subwoofer: reproducirá solo los graves que estén por debajo del Umbral del subwoofer."
+#define ODIN_FOOTBPOW_OPTION_LEVEL_INFO_0_ES "Nivela el volumen del subwoofer de Football Power respecto a los altavoces al utilizar los modos de sonido Ambos, 4.0 o Solo subwoofer."
+#define ODIN_SURFPLNT_SOUND_MODE_INFO_0_ES "Surf Planet tiene un subwoofer conectado al segundo par de canales de la placa: Principal: solo reproducirá los altavoces; Ambos: mezclará los graves del subwoofer con su nivel, tal y como lo reproduciría la versión para escritorio; 4.0: reproducirá cuatro canales, los altavoces en los canales delanteros y el canal del subwoofer en el trasero (RetroArch generará el estéreo, una versión de RetroArch sin soporte de sonido multicanal seleccionará Ambos); Solo subwoofer: reproducirá solo los graves que estén por debajo del Umbral del subwoofer."
+#define ODIN_SURFPLNT_OPTION_LEVEL_INFO_0_ES "Nivela el volumen del subwoofer de Surf Planet respecto a los altavoces al utilizar los modos de sonido Ambos, 4.0 o Solo subwoofer."
+#define ODIN_ROLLEXT_SOUND_MODE_INFO_0_ES "Rolling Extreme tiene un subwoofer conectado al segundo par de canales de la placa: Principal: solo reproducirá los altavoces; Ambos: mezclará los graves del subwoofer con su nivel, tal y como lo reproduciría la versión para escritorio; 4.0: reproducirá cuatro canales, los altavoces en los canales delanteros y el canal del subwoofer en el trasero (RetroArch generará el estéreo, una versión de RetroArch sin soporte de sonido multicanal seleccionará Ambos); Solo subwoofer: reproducirá solo los graves que estén por debajo del Umbral del subwoofer."
+#define ODIN_ROLLEXT_OPTION_LEVEL_INFO_0_ES "Nivela el volumen del subwoofer de Rolling Extreme respecto a los altavoces al utilizar los modos de sonido Ambos, 4.0 o Solo subwoofer."
+#define ODIN_SPEEDUP_SOUND_MODE_INFO_0_ES "Speed Up tiene altavoces en el asiento y un subwoofer por debajo: Principal para usar solo los altavoces frontales; Ambas para mezclar el subwoofer del asiento con el nivel configurado en su opción correspondiente, tal y como se reproduciría en la versión de escritorio; 4.0 es el ajuste cuadrafónico, los altavoces frontales en los frontales y el subwoofer del asiento en los trasero (RetroArch lo convierte en estéreo, si RetroArch no tiene sonido multicanal, reproducirá ambas); Solo asiento para reproducir solo el altavoz del asiento."
+#define OPTION_VAL_OPTION_ODIN_SPEEDUP_SOUND_MODE_ES "Solo asiento"
+#define ODIN_SPEEDUP_OPTION_LEVEL_LABEL_ES "Nivel del asiento"
+#define ODIN_SPEEDUP_OPTION_LEVEL_INFO_0_ES "Ajusta el volumen del sonido del asiento de Speed Up respecto a los altavoces frontales si el modo de sonido está configurado como Ambas, 4.0 o Solo asiento."
+#define ODIN_SPEEDUP_WOOFER_CUTOFF_INFO_0_ES "Indica los graves que se reproducirán del subwoofer del asiento: las frecuencias que estén por debajo del número de hercios indicado o todo (al desactivar la opción)."
 #define ODIN_SMASHDRV_START_VOLUME_LABEL_ES "Volumen inicial"
 #define ODIN_SMASHDRV_START_VOLUME_INFO_0_ES "El volumen configurado en Smashing Drive durante su arranque, tal y como podría configurar un operador con VOLUME - y VOLUME + (la placa no guarda este valor)."
 #define ODIN_ANISOTROPY_LABEL_ES "Filtrado anisotrópico"
@@ -18553,15 +18553,15 @@ struct retro_core_options_v2 options_ru = {
 #define OPTION_VAL_SNAP_SK "Prichytiť"
 #define OPTION_VAL_NATIVE_SK "Natívne"
 #define OPTION_VAL_RAW_SK "Čisté"
-#define ODIN_WIDESCREEN_LABEL_SK NULL
-#define ODIN_WIDESCREEN_INFO_0_SK NULL
-#define ODIN_GAELCO3D_FIELDS_LABEL_SK NULL
-#define ODIN_GAELCO3D_FIELDS_INFO_0_SK NULL
-#define OPTION_VAL_ONE_SK NULL
-#define OPTION_VAL_BOTH_SK NULL
-#define ODIN_GAELCO3D_EDGES_LABEL_SK NULL
-#define ODIN_GAELCO3D_EDGES_INFO_0_SK NULL
-#define OPTION_VAL_FINE_SK NULL
+#define ODIN_WIDESCREEN_LABEL_SK "Širokouhlý obraz (hack)"
+#define ODIN_WIDESCREEN_INFO_0_SK "Hlavný pohľad rozšírený na 16:9 za obrazovku automatu 4:3, ako Aspect Wide na desktope: hra kreslí viac po stranách, jej 2D ostáva v strede. Len pre hry, s ktorými funguje; ostatné ostávajú 4:3."
+#define ODIN_GAELCO3D_FIELDS_LABEL_SK "Prekladaný obraz"
+#define ODIN_GAELCO3D_FIELDS_INFO_0_SK "Hry Gaelco 3D (Speed Up, Surf Planet, Radikal Bikers, Football Power) kreslia prekladaný obraz: Jeden obraz, každý polsnímok zobrazený ako celý obraz; Oba polsnímky, dva polsnímky ponechané na vlastných riadkoch, ako ich drží doska."
+#define OPTION_VAL_ONE_SK "Jeden obraz"
+#define OPTION_VAL_BOTH_SK "Oba polsnímky"
+#define ODIN_GAELCO3D_EDGES_LABEL_SK "Okraje polygónov"
+#define ODIN_GAELCO3D_EDGES_INFO_0_SK "Hry Gaelco 3D nad 1x alebo so Širokouhlým obrazom: Jemné, každý polygón vykreslený po vlastný obrys; Široké, o pol pixelu dosky širší na každej strane, ako ich pokrývajú hrubšie pixely samotnej dosky."
+#define OPTION_VAL_FINE_SK "Jemné"
 #define OPTION_VAL_WIDE_SK "Široké"
 #define ODIN_THREADED_LABEL_SK "Doska vo vlákne (reštart)"
 #define ODIN_THREADED_INFO_0_SK "Doska spúšťa ďalšiu snímku vo vlastnom vlákne, kým sa kreslí predchádzajúca, ako to robí desktopový Odin: na väčšine počítačov rýchlejšie, o jednu snímku vyššia latencia. Vypnuté: každá snímka sa spustí a nakreslí postupne."
@@ -18631,19 +18631,19 @@ struct retro_core_options_v2 options_ru = {
 #define ODIN_GFOOTBAL_OPTION_LEVEL_INFO_0_SK "Subwoofer Gaelco Football voči reproduktorom, pri Režime zvuku Obe, 4.0 alebo Iba subwoofer."
 #define ODIN_SMASHDRV_SOUND_MODE_INFO_0_SK "Smashing Drive má subwoofer napájaný druhým párom kanálov dosky: Hlavná, iba reproduktory; Obe, basy subwoofera primiešané na Úrovni subwoofera, ako to hrá desktop; 4.0, štyri kanály, reproduktory vpredu a kanál subwoofera vzadu (RetroArch ich pre stereo zmieša; RetroArch bez viackanálového zvuku dostane Obe); Iba subwoofer, iba subwoofer: basy jeho kanála pod Hranicou subwoofera."
 #define ODIN_SMASHDRV_OPTION_LEVEL_INFO_0_SK "Subwoofer Smashing Drive voči reproduktorom, pri Režime zvuku Obe, 4.0 alebo Iba subwoofer."
-#define ODIN_RADIKALB_SOUND_MODE_INFO_0_SK NULL
-#define ODIN_RADIKALB_OPTION_LEVEL_INFO_0_SK NULL
-#define ODIN_FOOTBPOW_SOUND_MODE_INFO_0_SK NULL
-#define ODIN_FOOTBPOW_OPTION_LEVEL_INFO_0_SK NULL
-#define ODIN_SURFPLNT_SOUND_MODE_INFO_0_SK NULL
-#define ODIN_SURFPLNT_OPTION_LEVEL_INFO_0_SK NULL
-#define ODIN_ROLLEXT_SOUND_MODE_INFO_0_SK NULL
-#define ODIN_ROLLEXT_OPTION_LEVEL_INFO_0_SK NULL
-#define ODIN_SPEEDUP_SOUND_MODE_INFO_0_SK NULL
-#define OPTION_VAL_OPTION_ODIN_SPEEDUP_SOUND_MODE_SK NULL
-#define ODIN_SPEEDUP_OPTION_LEVEL_LABEL_SK NULL
-#define ODIN_SPEEDUP_OPTION_LEVEL_INFO_0_SK NULL
-#define ODIN_SPEEDUP_WOOFER_CUTOFF_INFO_0_SK NULL
+#define ODIN_RADIKALB_SOUND_MODE_INFO_0_SK "Radikal Bikers má subwoofer napájaný druhým párom kanálov dosky: Hlavná, iba reproduktory; Obe, basy subwoofera primiešané na Úrovni subwoofera, ako to hrá desktop; 4.0, štyri kanály, reproduktory vpredu a kanál subwoofera vzadu (RetroArch ich pre stereo zmieša; RetroArch bez viackanálového zvuku dostane Obe); Iba subwoofer, iba subwoofer: basy jeho kanála pod Hranicou subwoofera."
+#define ODIN_RADIKALB_OPTION_LEVEL_INFO_0_SK "Subwoofer Radikal Bikers voči reproduktorom, pri Režime zvuku Obe, 4.0 alebo Iba subwoofer."
+#define ODIN_FOOTBPOW_SOUND_MODE_INFO_0_SK "Football Power má subwoofer napájaný druhým párom kanálov dosky: Hlavná, iba reproduktory; Obe, basy subwoofera primiešané na Úrovni subwoofera, ako to hrá desktop; 4.0, štyri kanály, reproduktory vpredu a kanál subwoofera vzadu (RetroArch ich pre stereo zmieša; RetroArch bez viackanálového zvuku dostane Obe); Iba subwoofer, iba subwoofer: basy jeho kanála pod Hranicou subwoofera."
+#define ODIN_FOOTBPOW_OPTION_LEVEL_INFO_0_SK "Subwoofer Football Power voči reproduktorom, pri Režime zvuku Obe, 4.0 alebo Iba subwoofer."
+#define ODIN_SURFPLNT_SOUND_MODE_INFO_0_SK "Surf Planet má subwoofer napájaný druhým párom kanálov dosky: Hlavná, iba reproduktory; Obe, basy subwoofera primiešané na Úrovni subwoofera, ako to hrá desktop; 4.0, štyri kanály, reproduktory vpredu a kanál subwoofera vzadu (RetroArch ich pre stereo zmieša; RetroArch bez viackanálového zvuku dostane Obe); Iba subwoofer, iba subwoofer: basy jeho kanála pod Hranicou subwoofera."
+#define ODIN_SURFPLNT_OPTION_LEVEL_INFO_0_SK "Subwoofer Surf Planet voči reproduktorom, pri Režime zvuku Obe, 4.0 alebo Iba subwoofer."
+#define ODIN_ROLLEXT_SOUND_MODE_INFO_0_SK "Rolling Extreme má subwoofer napájaný druhým párom kanálov dosky: Hlavná, iba reproduktory; Obe, basy subwoofera primiešané na Úrovni subwoofera, ako to hrá desktop; 4.0, štyri kanály, reproduktory vpredu a kanál subwoofera vzadu (RetroArch ich pre stereo zmieša; RetroArch bez viackanálového zvuku dostane Obe); Iba subwoofer, iba subwoofer: basy jeho kanála pod Hranicou subwoofera."
+#define ODIN_ROLLEXT_OPTION_LEVEL_INFO_0_SK "Subwoofer Rolling Extreme voči reproduktorom, pri Režime zvuku Obe, 4.0 alebo Iba subwoofer."
+#define ODIN_SPEEDUP_SOUND_MODE_INFO_0_SK "Speed Up má reproduktory v sedadle so subwooferom pod ním: Hlavná, iba predné reproduktory; Obe, sedadlo primiešané na Úrovni sedadla, ako to hrá desktop; 4.0, štyri kanály, predné reproduktory vpredu a sedadlo vzadu (RetroArch ich pre stereo zmieša; RetroArch bez viackanálového zvuku dostane Obe); Iba sedadlo, iba sedadlo."
+#define OPTION_VAL_OPTION_ODIN_SPEEDUP_SOUND_MODE_SK "Iba sedadlo"
+#define ODIN_SPEEDUP_OPTION_LEVEL_LABEL_SK "Úroveň sedadla"
+#define ODIN_SPEEDUP_OPTION_LEVEL_INFO_0_SK "Sedadlo Speed Up voči predným reproduktorom, pri Režime zvuku Obe, 4.0 alebo Iba sedadlo."
+#define ODIN_SPEEDUP_WOOFER_CUTOFF_INFO_0_SK "Basy subwoofera v sedadle: pod toľko Hz, alebo celý (Vypnuté)."
 #define ODIN_SMASHDRV_START_VOLUME_LABEL_SK "Počiatočná hlasitosť"
 #define ODIN_SMASHDRV_START_VOLUME_INFO_0_SK "Hlasitosť, na ktorú sa Smashing Drive nastaví pri každom zapnutí, ako by to urobil prevádzkovateľ tlačidlami VOLUME - a VOLUME + (doska spočiatku žiadnu vlastnú nemá)."
 #define ODIN_ANISOTROPY_LABEL_SK "Anizotropné filtrovanie"
@@ -19641,15 +19641,15 @@ struct retro_core_options_v2 options_sr = {
 #define OPTION_VAL_SNAP_SV "Fästning"
 #define OPTION_VAL_NATIVE_SV "Inbyggd"
 #define OPTION_VAL_RAW_SV NULL
-#define ODIN_WIDESCREEN_LABEL_SV NULL
-#define ODIN_WIDESCREEN_INFO_0_SV NULL
-#define ODIN_GAELCO3D_FIELDS_LABEL_SV NULL
-#define ODIN_GAELCO3D_FIELDS_INFO_0_SV NULL
-#define OPTION_VAL_ONE_SV NULL
-#define OPTION_VAL_BOTH_SV NULL
-#define ODIN_GAELCO3D_EDGES_LABEL_SV NULL
-#define ODIN_GAELCO3D_EDGES_INFO_0_SV NULL
-#define OPTION_VAL_FINE_SV NULL
+#define ODIN_WIDESCREEN_LABEL_SV "Bredbild (hack)"
+#define ODIN_WIDESCREEN_INFO_0_SV "Huvudvyn breddas till 16:9 utanför arkadkabinettets 4:3-skärm, som med skrivbordets bredbildsformat. Spelet ritar mer på sidorna medan 2D-grafiken ligger kvar i mitten. Fungerar bara i spel som har stöd för det; övriga behåller formatet 4:3."
+#define ODIN_GAELCO3D_FIELDS_LABEL_SV "Sammanflätad bild"
+#define ODIN_GAELCO3D_FIELDS_INFO_0_SV "Gaelcos 3D-spel (Speed Up, Surf Planet, Radikal Bikers och Football Power) ritar sammanflätade bilder: En bild visar varje fält som en hel bild; Båda fälten behåller de två fälten på varsin rad, som arkadkortet gör."
+#define OPTION_VAL_ONE_SV "En bild"
+#define OPTION_VAL_BOTH_SV "Båda fälten"
+#define ODIN_GAELCO3D_EDGES_LABEL_SV "Polygonkanter"
+#define ODIN_GAELCO3D_EDGES_INFO_0_SV "Gaelcos 3D-spel ovanför 1× eller med bredbild: Fin ritar varje polygon med sin egen kontur; Bred gör varje kant en halv bildpunkt bredare, så att arkadkortets grövre bildpunkter täcker dem."
+#define OPTION_VAL_FINE_SV "Fin"
 #define OPTION_VAL_WIDE_SV "Bred"
 #define ODIN_THREADED_LABEL_SV "Kort i egen tråd (starta om)"
 #define ODIN_THREADED_INFO_0_SV "Kortet kör nästa bildruta i en egen tråd medan föregående bildruta återges, som Odin för skrivbordet gör: snabbare på de flesta maskiner, men med en bildrutas extra fördröjning. Av: varje bildruta körs och återges i tur och ordning."
@@ -19719,19 +19719,19 @@ struct retro_core_options_v2 options_sr = {
 #define ODIN_GFOOTBAL_OPTION_LEVEL_INFO_0_SV "Bashögtalaren i Gaelco Football i förhållande till högtalarna, med Ljudläge Båda, 4.0 eller Endast bashögtalare."
 #define ODIN_SMASHDRV_SOUND_MODE_INFO_0_SV "Smashing Drive har en bashögtalare som matas av kortets andra kanalpar: Huvudkort, endast högtalarna; Båda, bashögtalarens låga frekvenser mixade på Bashögtalarnivå, som i datorversionen; 4.0, fyra kanaler, högtalarna framtill och bashögtalarens kanal baktill (RetroArch mixar ned dem till stereo; RetroArch utan ljud med flera kanaler använder Båda); Endast bashögtalare, endast bashögtalaren: kanalens låga frekvenser under gränsvärdet för bashögtalaren."
 #define ODIN_SMASHDRV_OPTION_LEVEL_INFO_0_SV "Bashögtalaren i Smashing Drive i förhållande till högtalarna, med Ljudläge Båda, 4.0 eller Endast bashögtalare."
-#define ODIN_RADIKALB_SOUND_MODE_INFO_0_SV NULL
-#define ODIN_RADIKALB_OPTION_LEVEL_INFO_0_SV NULL
-#define ODIN_FOOTBPOW_SOUND_MODE_INFO_0_SV NULL
-#define ODIN_FOOTBPOW_OPTION_LEVEL_INFO_0_SV NULL
-#define ODIN_SURFPLNT_SOUND_MODE_INFO_0_SV NULL
-#define ODIN_SURFPLNT_OPTION_LEVEL_INFO_0_SV NULL
-#define ODIN_ROLLEXT_SOUND_MODE_INFO_0_SV NULL
-#define ODIN_ROLLEXT_OPTION_LEVEL_INFO_0_SV NULL
-#define ODIN_SPEEDUP_SOUND_MODE_INFO_0_SV NULL
-#define OPTION_VAL_OPTION_ODIN_SPEEDUP_SOUND_MODE_SV NULL
-#define ODIN_SPEEDUP_OPTION_LEVEL_LABEL_SV NULL
-#define ODIN_SPEEDUP_OPTION_LEVEL_INFO_0_SV NULL
-#define ODIN_SPEEDUP_WOOFER_CUTOFF_INFO_0_SV NULL
+#define ODIN_RADIKALB_SOUND_MODE_INFO_0_SV "Radikal Bikers har en bashögtalare som matas av kortets andra kanalpar: Huvudhögtalare använder bara högtalarna; Båda blandar bashögtalarens låga frekvenser på nivån för Bashögtalarnivå, som skrivbordet gör; 4.0 använder fyra kanaler med högtalarna fram och bashögtalaren bak (RetroArch mixar ned dem till stereo; om RetroArch saknar flerkanalsljud används Båda); Endast bashögtalare använder bara bashögtalaren och dess kanalsignaler under Bashögtalarens brytfrekvens."
+#define ODIN_RADIKALB_OPTION_LEVEL_INFO_0_SV "Bashögtalarens nivå i förhållande till högtalarna i Radikal Bikers med ljudläget Båda, 4.0 eller Endast bashögtalare."
+#define ODIN_FOOTBPOW_SOUND_MODE_INFO_0_SV "Football Power har en bashögtalare som matas av kortets andra kanalpar: Huvudhögtalare använder bara högtalarna; Båda blandar bashögtalarens låga frekvenser på nivån för Bashögtalarnivå, som skrivbordet gör; 4.0 använder fyra kanaler med högtalarna fram och bashögtalaren bak (RetroArch mixar ned dem till stereo; om RetroArch saknar flerkanalsljud används Båda); Endast bashögtalare använder bara bashögtalaren och dess kanalsignaler under Bashögtalarens brytfrekvens."
+#define ODIN_FOOTBPOW_OPTION_LEVEL_INFO_0_SV "Bashögtalarens nivå i förhållande till högtalarna i Football Power med ljudläget Båda, 4.0 eller Endast bashögtalare."
+#define ODIN_SURFPLNT_SOUND_MODE_INFO_0_SV "Surf Planet har en bashögtalare som matas av kortets andra kanalpar: Huvudhögtalare använder bara högtalarna; Båda blandar bashögtalarens låga frekvenser på nivån för Bashögtalarnivå, som skrivbordet gör; 4.0 använder fyra kanaler med högtalarna fram och bashögtalaren bak (RetroArch mixar ned dem till stereo; om RetroArch saknar flerkanalsljud används Båda); Endast bashögtalare använder bara bashögtalaren och dess kanalsignaler under Bashögtalarens brytfrekvens."
+#define ODIN_SURFPLNT_OPTION_LEVEL_INFO_0_SV "Bashögtalarens nivå i förhållande till högtalarna i Surf Planet med ljudläget Båda, 4.0 eller Endast bashögtalare."
+#define ODIN_ROLLEXT_SOUND_MODE_INFO_0_SV "Rolling Extreme har en bashögtalare som matas av kortets andra kanalpar: Huvudhögtalare använder bara högtalarna; Båda blandar bashögtalarens låga frekvenser på nivån för Bashögtalarnivå, som skrivbordet gör; 4.0 använder fyra kanaler med högtalarna fram och bashögtalaren bak (RetroArch mixar ned dem till stereo; om RetroArch saknar flerkanalsljud används Båda); Endast bashögtalare använder bara bashögtalaren och dess kanalsignaler under Bashögtalarens brytfrekvens."
+#define ODIN_ROLLEXT_OPTION_LEVEL_INFO_0_SV "Bashögtalarens nivå i förhållande till högtalarna i Rolling Extreme med ljudläget Båda, 4.0 eller Endast bashögtalare."
+#define ODIN_SPEEDUP_SOUND_MODE_INFO_0_SV "Speed Up har högtalare i sätet och en bashögtalare under det: Huvudhögtalare använder bara de främre högtalarna; Båda blandar in sätet på nivån för Sätesnivå, som skrivbordet gör; 4.0 använder fyra kanaler med högtalarna fram och sätet bak (RetroArch mixar ned dem till stereo; om RetroArch saknar flerkanalsljud används Båda); Endast säte använder bara sätet."
+#define OPTION_VAL_OPTION_ODIN_SPEEDUP_SOUND_MODE_SV "Endast säte"
+#define ODIN_SPEEDUP_OPTION_LEVEL_LABEL_SV "Sätesnivå"
+#define ODIN_SPEEDUP_OPTION_LEVEL_INFO_0_SV "Sätets nivå i förhållande till de främre högtalarna i Speed Up med ljudläget Båda, 4.0 eller Endast säte."
+#define ODIN_SPEEDUP_WOOFER_CUTOFF_INFO_0_SV "De låga frekvenserna från bashögtalaren i sätet: frekvenser under det här värdet, eller hela frekvensområdet om du väljer (Av)."
 #define ODIN_SMASHDRV_START_VOLUME_LABEL_SV "Volym vid start"
 #define ODIN_SMASHDRV_START_VOLUME_INFO_0_SV "Volymen som Smashing Drive har vid varje start, som en operatör skulle göra med VOLUME - och VOLUME + (kortet har ingen egen volym från början)."
 #define ODIN_ANISOTROPY_LABEL_SV "Anisotropisk filtrering"
@@ -22888,7 +22888,7 @@ struct retro_core_options_v2 options_val = {
 /* RETRO_LANGUAGE_VN */
 
 #define ODIN_RENDERER_LABEL_VN "Bộ Dựng hình (Khởi động lại)"
-#define ODIN_RENDERER_INFO_0_VN "OpenGL hoặc Vulkan. Tự động sẽ chọn trình điều khiển video mà RetroArch đang sử dụng (glcore hoặc vulkan)."
+#define ODIN_RENDERER_INFO_0_VN "OpenGL hoặc Vulkan. Tự động sẽ chọn Driver video mà RetroArch đang sử dụng (glcore hoặc vulkan)."
 #define OPTION_VAL_AUTO_VN "Tự động"
 #define OPTION_VAL_OPENGL_VN NULL
 #define OPTION_VAL_VULKAN_VN NULL
